@@ -516,6 +516,95 @@ local function ApplyTargetedHooks()
 end
 
 -- =========================================================================
+-- 🚨 NEW: LIVE BAN TRACKER & LOGGER (Exact Ban Reason)
+-- =========================================================================
+local function StartLiveBanTracker()
+    -- 1. Network Packets Intercept Karein (Outgoing)
+    pcall(function()
+        local NetUtil = _G.NetUtil
+        if NetUtil and not NetUtil._BanTrackerHooked then
+            local orig_SendPacket = NetUtil.SendPacket
+            NetUtil.SendPacket = function(msgName, ...)
+                local msgLower = tostring(msgName):lower()
+                if msgLower:find("report") or msgLower:find("security") or msgLower:find("ban") or msgLower:find("kick") or msgLower:find("tss") or msgLower:find("hades") then
+                    Log("🚨 [OUTGOING] Server ko bheja ja raha hai: " .. tostring(msgName))
+                end
+                return orig_SendPacket(msgName, ...)
+            end
+            NetUtil._BanTrackerHooked = true
+        end
+    end)
+
+    -- 2. Server Events Intercept Karein (Incoming)
+    pcall(function()
+        local EventSystem = _G.EventSystem
+        if EventSystem and EventSystem.postEvent and not EventSystem._BanTrackerHooked then
+            local orig_postEvent = EventSystem.postEvent
+            EventSystem.postEvent = function(self, eventType, eventId, ...)
+                local strEvent = tostring(eventId):lower()
+                if strEvent:find("ban") or strEvent:find("kick") or strEvent:find("security") or strEvent:find("hades") or strEvent:find("tss") or strEvent:find("verify") then
+                    Log("⚠️ [INCOMING EVENT] Server se aya: " .. tostring(eventId))
+                end
+                return orig_postEvent(self, eventType, eventId, ...)
+            end
+            EventSystem._BanTrackerHooked = true
+        end
+    end)
+
+    -- 3. Live State Checker (Har 1 second baad check karega)
+    local ticker = GetModule("common.time_ticker")
+    if ticker and ticker.AddTimerOnce then
+        local function CheckLiveState()
+            pcall(function()
+                local World = slua and slua.getWorld()
+                if World and Game and Game.GetPlayerController then
+                    local pc = Game:GetPlayerController(World)
+                    if pc and slua.isValid(pc) then
+                        local NM = package.loaded["client.network.NetworkManager"]
+                        if NM and NM.GetConnectionState then
+                            local state = NM.GetConnectionState()
+                            if state and (tostring(state):find("Disconnect") or tostring(state):find("Timeout")) then
+                                Log("❌ [BAN DETECTED] Network Disconnected! Server ne kick kiya hai.")
+                            end
+                        end
+                    end
+                end
+                
+                if _G.LastServerMessage and _G.LastServerMessage ~= "" then
+                    if _G.LastServerMessage ~= _G._LastLoggedMsg then
+                        Log("📩 [SERVER MSG] " .. tostring(_G.LastServerMessage))
+                        _G._LastLoggedMsg = _G.LastServerMessage
+                    end
+                end
+            end)
+            ticker.AddTimerOnce(1.0, CheckLiveState)
+        end
+        CheckLiveState()
+    end
+    
+    Log("Live Ban Tracker Started! Ab har ban ka reason log file me aayega.")
+end
+
+-- Tracker ko start karein
+StartLiveBanTracker()
+
+-- 4. Gameplay Data Hooks
+pcall(function()
+    local GameplayData = package.loaded["GameLua.GameCore.Data.GameplayData"]
+    if GameplayData and not GameplayData._BanTracked then
+        local orig_Report = GameplayData.ReportPlayerAction
+        if orig_Report then
+            GameplayData.ReportPlayerAction = function(...)
+                local args = {...}
+                Log("🎯 [ACTION] Game Action Report: " .. tostring(args[1]))
+                return orig_Report(...)
+            end
+        end
+        GameplayData._BanTracked = true
+    end
+end)
+
+-- =========================================================================
 -- 7. DEEP SCANNER EXECUTION (Logs everything to fire_mod_log.txt)
 -- =========================================================================
 if not _G._DeepScanDone then
