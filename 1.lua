@@ -1,5 +1,5 @@
 -- =========================================================================
--- FIRE_MOD ULTIMATE v4.0 — FULL DEEP SCANNER + 10MIN BAN FIX + ESP
+-- FIRE_MOD ULTIMATE v5.0 — FULL DEEP SCANNER + 10MIN BAN FIX + ESP
 -- =========================================================================
 
 -- ========== 1. LOGGER SYSTEM ==========
@@ -249,7 +249,7 @@ local function ESPUpdate()
         if Valid(c) then
             local loc = c:K2_GetActorLocation()
             if loc then
-                loc.Z = loc.Z + 10 -- FIXED: Ban trigger fix (was 85)
+                loc.Z = loc.Z + 10 
                 local hs = ESPProject(pc, loc)
                 if hs then
                     local line = g_Fire4flas_ShotESP.Lines[k]
@@ -319,65 +319,12 @@ end
 MainLoop()
 
 -- =========================================================================
--- 5. NATIVE BYPASS (libanogs.so Hook) - PATCHES REMOVED
+-- 5. NATIVE BYPASS (libanogs.so) COMPLETELY REMOVED
 -- =========================================================================
-local HackerAnogsBypass = (function()
-    local SH = _G.ScriptHelperClient
-    if not SH then return { ready = false, apply = function() return false end } end
-
-    local APPLIED_PATCH = {}
-    local BASE_CACHE    = {}
-
-    local function getBase(lib)
-        if BASE_CACHE[lib] then return BASE_CACHE[lib] end
-        local b = 0
-        local ok, r = pcall(SH.GetPUBGModuleBaseAddr, lib)
-        if ok and type(r) == "number" then b = r
-        elseif ok and type(r) == "table" then b = r.base or r.addr or r[1] or 0 end
-        if b == 0 then
-            local alt = lib:gsub("%.so$", "")
-            local ok2, r2 = pcall(SH.GetPUBGModuleBaseAddr, alt)
-            if ok2 and type(r2) == "number" then b = r2 end
-        end
-        BASE_CACHE[lib] = b
-        return b
-    end
-
-    local function installHook(lib, off, handler)
-        if _G.__FRAMEWORK_HOOK_LIB_NO_ORIG then
-            local ok = pcall(_G.__FRAMEWORK_HOOK_LIB_NO_ORIG, lib, off, handler)
-            if ok then return true end
-        end
-        if SH.InstallHook then
-            local ok = pcall(SH.InstallHook, lib, off, handler)
-            if ok then return true end
-        end
-        return false
-    end
-
-    local function HOOK_LIB(lib, offStr, handler)
-        local off = tonumber(offStr) if not off then return end
-        if APPLIED_PATCH[lib..off.."h"] then return end
-        if installHook(lib, off, handler) then APPLIED_PATCH[lib..off.."h"] = true end
-    end
-
-    local function Hacker(...) return 0 end
-    _G.Hacker = Hacker
-
-    local function applyAll()
-        -- PATCH_LIB wali lines hata di gayi hain (PUBG 4.7.0 ke liye safe nahi hain)
-        
-        HOOK_LIB("libanogs.so", "0x371418", Hacker)
-        HOOK_LIB("libanogs.so", "0x431800", Hacker)
-        HOOK_LIB("libanogs.so", "0x39F56C", Hacker)
-        HOOK_LIB("libanogs.so", "0x3A564C", Hacker)
-    end
-
-    return { ready = true, apply = applyAll }
-end)()
+-- Purane offsets 4.7.0 ke sath crash/timeout de rahe the, isliye is section ko poora hata diya gaya hai.
 
 -- =========================================================================
--- 6. DEEP SCANNER & 10-MIN BAN FIX (ULTRA STRONG HOOK V2)
+-- 6. DEEP SCANNER & 10-MIN BAN FIX (SAFE NETWORK LOCK)
 -- =========================================================================
 local function ApplyTargetedHooks()
     local function SafeHook(moduleName, hookFunc)
@@ -389,7 +336,7 @@ local function ApplyTargetedHooks()
     end
 
     -- =========================================================
-    -- 1. NETWORK LOCK (Drop Nahi, Fake Response Bhejna Hai)
+    -- 1. NETWORK LOCK (No Packet Drop, No Fake Response)
     -- =========================================================
     pcall(function()
         local NM = package.loaded["client.network.NetworkManager"] or _G.NetworkManager
@@ -401,45 +348,21 @@ local function ApplyTargetedHooks()
             NM.IsNetworkAvailable = function() return true end
             NM.IsConnected = function() return true end
         end
-
-        if _G.NetUtil and not _G.NetUtil._UltraHookedV2 then
-            local orig_SendPacket = _G.NetUtil.SendPacket
-            _G.NetUtil.SendPacket = function(msgName, ...)
-                local msgLower = tostring(msgName):lower()
-                if msgLower:find("report_unrealnet_exception") then
-                    return orig_SendPacket("report_client_safe_status", "OK")
-                end
-                return orig_SendPacket(msgName, ...)
-            end
-            _G.NetUtil._UltraHookedV2 = true
-        end
     end)
 
     -- =========================================================
-    -- 2. TSS & EIGEN INFO SPOOFING (Clean Data)
+    -- 2. TSS SAFE SPOOFING (Sirf Bypass, No Fake Data)
     -- =========================================================
     pcall(function()
         if _G.Tss then
-            _G.Tss.GetUserTag4Lua = function() return "CleanTag_" .. tostring(math.random(10000, 99999)) end
-            _G.Tss.GetDeviceFeature = function() return "Real_Device_Safe" end
-            
-            if _G.Tss.SendSkdData then _G.Tss.SendSkdData = function() return 0 end end
-            if _G.Tss.OnRecvData then _G.Tss.OnRecvData = function() return end end
-            
-            _G.Tss.EigenArrayObfuscationVerify = function() return "SAFE_PASS" end
+            _G.Tss.EigenArrayObfuscationVerify = function() return "PASS" end
             _G.Tss.SendEigeninfoData = function() return 0 end
             _G.Tss.SaveSendEigeninfoCode = function() return end
-            
-            if _G.Tss.EigenArray then
-                for i = 1, #_G.Tss.EigenArray do
-                    _G.Tss.EigenArray[i] = 1 
-                end
-            end
         end
     end)
 
     -- =========================================================
-    -- 3. HADES / ZEUS / POSEIDON BLOCKER (Fake Response)
+    -- 3. HADES / ZEUS / POSEIDON BLOCKER
     -- =========================================================
     pcall(function()
         local handlers = {
@@ -523,7 +446,7 @@ local function ApplyTargetedHooks()
 
     if not _G._UltraHookLogged then
         _G._UltraHookLogged = true
-        Log("🛡️ [ULTRA HOOK V2] Fake Packets Active, Memory Corruption Blocked!")
+        Log("🛡️ [ULTRA HOOK V4] Safe Network, No Packet Drop, Native Removed!")
     end
 end
 
@@ -532,28 +455,15 @@ end
 -- =========================================================================
 local function StartLiveBanTracker()
     pcall(function()
-        local NetUtil = _G.NetUtil
-        if NetUtil and not NetUtil._BanTrackerHooked then
-            local orig_SendPacket = NetUtil.SendPacket
-            NetUtil.SendPacket = function(msgName, ...)
-                local msgLower = tostring(msgName):lower()
-                if msgLower:find("report") or msgLower:find("security") or msgLower:find("ban") or msgLower:find("kick") or msgLower:find("tss") or msgLower:find("hades") then
-                    Log("🚨 [OUTGOING] Server ko bheja ja raha hai: " .. tostring(msgName))
-                end
-                return orig_SendPacket(msgName, ...)
-            end
-            NetUtil._BanTrackerHooked = true
-        end
-    end)
-
-    pcall(function()
         local EventSystem = _G.EventSystem
         if EventSystem and EventSystem.postEvent and not EventSystem._BanTrackerHooked then
             local orig_postEvent = EventSystem.postEvent
             EventSystem.postEvent = function(self, eventType, eventId, ...)
                 local strEvent = tostring(eventId):lower()
-                if strEvent:find("ban") or strEvent:find("kick") or strEvent:find("security") or strEvent:find("hades") or strEvent:find("tss") or strEvent:find("verify") then
-                    Log("⚠️ [INCOMING EVENT] Server se aya: " .. tostring(eventId))
+                local strType = tostring(eventType):lower()
+                
+                if strEvent:find("ban") or strEvent:find("kick") or strEvent:find("security") or strEvent:find("hades") or strEvent:find("tss") or strEvent:find("verify") or strEvent:find("timeout") or strType:find("security") then
+                    Log("⚠️ [INCOMING SECURITY EVENT] Server se aya: " .. tostring(eventId) .. " (Type: " .. tostring(eventType) .. ")")
                 end
                 return orig_postEvent(self, eventType, eventId, ...)
             end
@@ -578,13 +488,6 @@ local function StartLiveBanTracker()
                         end
                     end
                 end
-                
-                if _G.LastServerMessage and _G.LastServerMessage ~= "" then
-                    if _G.LastServerMessage ~= _G._LastLoggedMsg then
-                        Log("📩 [SERVER MSG] " .. tostring(_G.LastServerMessage))
-                        _G._LastLoggedMsg = _G.LastServerMessage
-                    end
-                end
             end)
             ticker.AddTimerOnce(1.0, CheckLiveState)
         end
@@ -595,21 +498,6 @@ local function StartLiveBanTracker()
 end
 
 StartLiveBanTracker()
-
-pcall(function()
-    local GameplayData = package.loaded["GameLua.GameCore.Data.GameplayData"]
-    if GameplayData and not GameplayData._BanTracked then
-        local orig_Report = GameplayData.ReportPlayerAction
-        if orig_Report then
-            GameplayData.ReportPlayerAction = function(...)
-                local args = {...}
-                Log("🎯 [ACTION] Game Action Report: " .. tostring(args[1]))
-                return orig_Report(...)
-            end
-        end
-        GameplayData._BanTracked = true
-    end
-end)
 
 -- =========================================================================
 -- 7. DEEP SCANNER EXECUTION (Logs everything to fire_mod_log.txt)
@@ -658,20 +546,7 @@ if not _G._DeepScanDone then
                                     if not scannedModules[fullName] then
                                         scannedModules[fullName] = true
                                         newFoundCount = newFoundCount + 1
-                                        
                                         Log(string.format("[DEEP_SCAN] Found: %s (Keyword: %s)", fullName, kw))
-                                        
-                                        if type(v) == "table" then
-                                            local funcs = {}
-                                            for fk, fv in pairs(v) do
-                                                if type(fk) == "string" and type(fv) == "function" then
-                                                    funcs[#funcs+1] = fk
-                                                end
-                                            end
-                                            if #funcs > 0 then
-                                                Log("     └─ funcs: " .. table.concat(funcs, ", "):sub(1, 100) .. "...")
-                                            end
-                                        end
                                     end
                                     break
                                 end
@@ -723,14 +598,12 @@ end
 pcall(ApplyTargetedHooks)
 Log("AKMOD Deep Scanner & Hooks Activated Successfully")
 
+-- 3 Second Loop to keep hooks active
 pcall(function()
     local ticker = package.loaded["common.time_ticker"] or require("common.time_ticker")
     if ticker and ticker.AddTimerLoop then
         ticker.AddTimerLoop(0, function()
             pcall(ApplyTargetedHooks)
-            if HackerAnogsBypass and HackerAnogsBypass.ready and HackerAnogsBypass.apply then
-                pcall(HackerAnogsBypass.apply)
-            end
         end, -1, 3.0)
     end
 end)
