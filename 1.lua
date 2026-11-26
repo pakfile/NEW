@@ -1,5 +1,5 @@
 -- =========================================================================
--- FIRE_MOD ULTIMATE v5.0 (ESP + AKMOD HOOKS + DEEP SCANNER + BAN TRACKER)
+-- FIRE_MOD ULTIMATE v4.0 — FULL DEEP SCANNER + 10MIN BAN FIX + ESP
 -- =========================================================================
 
 -- ========== 1. LOGGER SYSTEM ==========
@@ -10,7 +10,7 @@ local function GetLogPath()
         local test = io.open(dir .. "/reload.flag", "r")
         if test then test:close() return dir .. "/fire_mod_log.txt" end
     end
-    return "/storage/emulated/0/Android/data/com.pubg.imobile/files/fire_mod_log.txt"
+    return "/storage/emulated/0/Android/data/com.tencent.ig/files/fire_mod_log.txt"
 end
 
 local LOG_FILE = GetLogPath()
@@ -23,7 +23,7 @@ local function Log(message)
     end)
 end
 
-Log("========== SESSION START (v5.0) ==========")
+Log("========== SESSION START ==========")
 
 -- ========== 2. UTILS & CONFIG ==========
 local function GetModule(name, allowRequire)
@@ -319,7 +319,90 @@ end
 MainLoop()
 
 -- =========================================================================
--- 5. TARGETED HOOKS (AKMOD 10-MIN BAN FIX)
+-- 5. NATIVE BYPASS (libanogs.so Hook)
+-- =========================================================================
+local HackerAnogsBypass = (function()
+    local SH = _G.ScriptHelperClient
+    if not SH then return { ready = false, apply = function() return false end } end
+
+    local APPLIED_PATCH = {}
+    local BASE_CACHE    = {}
+
+    local function getBase(lib)
+        if BASE_CACHE[lib] then return BASE_CACHE[lib] end
+        local b = 0
+        local ok, r = pcall(SH.GetPUBGModuleBaseAddr, lib)
+        if ok and type(r) == "number" then b = r
+        elseif ok and type(r) == "table" then b = r.base or r.addr or r[1] or 0 end
+        if b == 0 then
+            local alt = lib:gsub("%.so$", "")
+            local ok2, r2 = pcall(SH.GetPUBGModuleBaseAddr, alt)
+            if ok2 and type(r2) == "number" then b = r2 end
+        end
+        BASE_CACHE[lib] = b
+        return b
+    end
+
+    local function applyPatch(lib, off, hexbytes)
+        local base = getBase(lib)
+        local addr = base > 0 and (base + off) or nil
+        if SH.ProcessSoPatch and addr then
+            local ok = pcall(SH.ProcessSoPatch, addr, hexbytes)
+            if ok then return true end
+            local ok2 = pcall(SH.ProcessSoPatch, addr, (hexbytes:gsub("%x%x", function(b) return string.char(tonumber(b, 16)) end)))
+            if ok2 then return true end
+        end
+        return false
+    end
+
+    local function installHook(lib, off, handler)
+        if _G.__FRAMEWORK_HOOK_LIB_NO_ORIG then
+            local ok = pcall(_G.__FRAMEWORK_HOOK_LIB_NO_ORIG, lib, off, handler)
+            if ok then return true end
+        end
+        if SH.InstallHook then
+            local ok = pcall(SH.InstallHook, lib, off, handler)
+            if ok then return true end
+        end
+        return false
+    end
+
+    local function PATCH_LIB(lib, offStr, bytes)
+        local off = tonumber(offStr) if not off then return end
+        if APPLIED_PATCH[lib..off] then return end
+        if applyPatch(lib, off, bytes) then APPLIED_PATCH[lib..off] = true end
+    end
+
+    local function HOOK_LIB(lib, offStr, handler)
+        local off = tonumber(offStr) if not off then return end
+        if APPLIED_PATCH[lib..off.."h"] then return end
+        if installHook(lib, off, handler) then APPLIED_PATCH[lib..off.."h"] = true end
+    end
+
+    local function Hacker(...) return 0 end
+    _G.Hacker = Hacker
+
+    local function applyAll()
+        PATCH_LIB("libanogs.so", "0x2328F0", "C0 03 5F D6")
+        PATCH_LIB("libanogs.so", "0x213360", "C0 03 5F D6")
+        PATCH_LIB("libanogs.so", "0x2ECE70", "C0 03 5F D6")
+        PATCH_LIB("libanogs.so", "0x4D5998", "00 00 80 D2 C0 03 5F D6")
+        PATCH_LIB("libanogs.so", "0x4D59A4", "00 00 80 D2 C0 03 5F D6")
+        PATCH_LIB("libanogs.so", "0x4D4DB4", "00 00 80 D2 C0 03 5F D6")
+        PATCH_LIB("libanogs.so", "0x4D4DD0", "00 00 80 D2 C0 03 5F D6")
+        PATCH_LIB("libanogs.so", "0x4D571C", "00 00 80 D2 C0 03 5F D6")
+        PATCH_LIB("libanogs.so", "0x4D5748", "00 00 80 D2 C0 03 5F D6")
+        HOOK_LIB("libanogs.so", "0x371418", Hacker)
+        HOOK_LIB("libanogs.so", "0x431800", Hacker)
+        HOOK_LIB("libanogs.so", "0x39F56C", Hacker)
+        HOOK_LIB("libanogs.so", "0x3A564C", Hacker)
+    end
+
+    return { ready = true, apply = applyAll }
+end)()
+
+-- =========================================================================
+-- 6. DEEP SCANNER & 10-MIN BAN FIX (Hades/Zeus/Network/TSS)
 -- =========================================================================
 local function ApplyTargetedHooks()
     local function SafeHook(moduleName, hookFunc)
@@ -330,15 +413,49 @@ local function ApplyTargetedHooks()
         end)
     end
 
-    -- Hades / Zeus Network Fix
+    -- Hades/Zeus 100% FIX
     pcall(function()
-        local Lobby = package.loaded["client.network.Protocol.LobbyHandler"] or _G.LobbyHandler
-        if Lobby then
-            Lobby.on_posidon_update_ntf = function() end
-            Lobby.on_on_hades_update_ntf = function() pcall(function() Lobby.send_on_hades_update_rsp("SAFE_DATA") end) end
-            Lobby.on_on_zeus_update_ntf = function(_, reason) pcall(function() Lobby.send_on_zeus_update_rsp("SAFE_DATA", reason) end) end
-        end
+        local LobbyHandler = package.loaded["client.network.Protocol.LobbyHandler"] or _G.LobbyHandler
+        if LobbyHandler then
+            LobbyHandler.on_posidon_update_ntf = function() end
 
+            local function SendSafeHades()
+                pcall(function()
+                    local magic = "7vu#CH5aJjs1Jjj5"
+                    local sl = slua or _G.slua
+                    local cl = Client or _G.Client
+                    if sl and sl.LuaArchiverEncode and cl and cl.Tea2Encrypt then
+                        local packed = sl.LuaArchiverEncode(LuaStateWrapper or {}, {})
+                        local enc = cl.Tea2Encrypt(packed, magic)
+                        LobbyHandler.send_on_hades_update_rsp(enc)
+                    else
+                        LobbyHandler.send_on_hades_update_rsp("7vu#CH5aJjs1Jjj5")
+                    end
+                end)
+            end
+
+            local function SendSafeZeus(reason)
+                pcall(function()
+                    local magic = "7vu#CH5aJjs1Jjj5"
+                    local sl = slua or _G.slua
+                    local cl = Client or _G.Client
+                    if sl and sl.LuaArchiverEncode and cl and cl.Tea2Encrypt then
+                        local packed = sl.LuaArchiverEncode(LuaStateWrapper or {}, {})
+                        local enc = cl.Tea2Encrypt(packed, magic)
+                        LobbyHandler.send_on_zeus_update_rsp(enc, reason)
+                    else
+                        LobbyHandler.send_on_zeus_update_rsp("7vu#CH5aJjs1Jjj5", reason)
+                    end
+                end)
+            end
+
+            LobbyHandler.on_on_hades_update_ntf = function() SendSafeHades() end
+            LobbyHandler.on_on_zeus_update_ntf = function(_, reason) SendSafeZeus(reason) end
+        end
+    end)
+
+    -- Network Lock (Prevent 10 min disconnect)
+    pcall(function()
         local NM = package.loaded["client.network.NetworkManager"] or _G.NetworkManager
         if NM then
             NM.CheckConnection = function() return true end
@@ -348,25 +465,31 @@ local function ApplyTargetedHooks()
         end
     end)
 
-    -- Puffer & File Checks
-    SafeHook("client.slua.logic.download.puffer.logic_puffer_common", function(mod)
-        mod._GetKickOutList = function() return {} end
-        mod.HandleKickOutList = function() return end
-    end)
-    SafeHook("client.slua.logic.download.puffer.puffer_manager", function(mod)
-        mod.CheckDownloadEnvironment = function() return true end
-        mod.CheckAndDownload = function() return end
-    end)
-    SafeHook("client.slua.logic.download.delete.logic_download_delete", function(mod)
-        mod.AsyCheckResource = function() return end
+    -- NetUtil Packet Blacklist
+    pcall(function()
+        if _G.NetUtil and not _G.NetUtil._DeepHooked then
+            local orig_SendPacket = _G.NetUtil.SendPacket
+            local Blacklist = {
+                ["report_unrealnet_exception"] = true, ["report_client_net_continuous_saturate"] = true,
+                ["shutdown_after_error"] = true, ["report_client_security"] = true,
+                ["report_hia_system"] = true, ["report_login_verify"] = true, ["report_tss_anti_data"] = true
+            }
+            _G.NetUtil.SendPacket = function(msgName, ...)
+                if Blacklist[msgName] then return nil end
+                return orig_SendPacket(msgName, ...)
+            end
+            _G.NetUtil._DeepHooked = true
+        end
     end)
 
+    -- TSS Spoofing
     pcall(function()
-        if _G.Client then
-            _G.Client.IsFileExistsWithPakCheck = function() return true end
-            _G.Client.CheckFilesInPak = function() return true end
-            _G.Client.CheckLocalPakContentHash = function() return true end
-            _G.Client.OnPakFileCRCCheck = function() return true end
+        if _G.Tss then
+            _G.Tss.GetUserTag4Lua = function() return "" end
+            _G.Tss.GetDeviceFeature = function() return "VALID_DEVICE" end
+            _G.Tss.EigenArrayObfuscationVerify = function() return "VALID" end
+            _G.Tss.SendEigeninfoData = function() return 0 end
+            _G.Tss.SaveSendEigeninfoCode = function() end
         end
     end)
 
@@ -375,191 +498,152 @@ local function ApplyTargetedHooks()
         mod.CheckGlueHia = function() return true end
         mod.ReportGlueHia = function() return end
     end)
+
     SafeHook("GameLua.Mod.BaseMod.Client.Security.Gokuba", function(mod)
         mod.ForwardFeature = function() return end
         mod.InitGokubaLogic = function() return end
     end)
-    SafeHook("client.slua.logic.security.logic_security", function(mod)
-        for k in pairs(mod) do
-            if type(mod[k]) == "function" then
-                if k:find("Can") or k:find("Check") then mod[k] = function() return false end
-                else mod[k] = function() return end end
-            end
-        end
-    end)
 
-    -- Emulator Check
     SafeHook("client.logic.login.logic_emulator", function(mod)
         mod.IsEmulator = function() return false end
         mod.BeEmulator = function() return false end
     end)
 
-    -- Reports & Ping
-    SafeHook("client.slua.logic.match.logic_lobby_ping_report", function(mod)
-        mod.SendConnectReport = function() return end
-        mod.SendHeartbeatReport = function() return end
-    end)
-    SafeHook("client.slua.logic.report.ClientToolsReport", function(mod)
-        mod.SendReport = function() return end
-    end)
-
-    -- TSS
-    pcall(function()
-        if _G.Tss then
-            _G.Tss.GetUserTag4Lua = function() return "" end
-            _G.Tss.GetDeviceFeature = function() return "VALID_DEVICE" end
-            _G.Tss.EigenArrayObfuscationVerify = function() return "VALID" end
-            _G.Tss.SendEigeninfoData = function() return 0 end
-        end
-        if _G.GameplayCallbacks then
-            local GC = _G.GameplayCallbacks
-            GC.ReportPlayerIP = function() return end
-            GC.SendClientStats = function() return end
-            GC.ReportNetContinuousSaturate = function() return end
-            GC.SendDSErrorLogToLobby = function() return end
-        end
-    end)
-
-    -- NetUtil Blacklist
-    pcall(function()
-        if _G.NetUtil and not _G.NetUtil._TargetedHooked then
-            local orig_SendPacket = _G.NetUtil.SendPacket
-            local Blacklist = {
-                ["report_unrealnet_exception"] = true, ["report_client_net_continuous_saturate"] = true,
-                ["shutdown_after_error"] = true, ["report_client_security"] = true,
-                ["report_hia_system"] = true, ["report_tss_anti_data"] = true
-            }
-            _G.NetUtil.SendPacket = function(msgName, ...)
-                if Blacklist[msgName] then return nil end
-                return orig_SendPacket(msgName, ...)
-            end
-            _G.NetUtil._TargetedHooked = true
-        end
+    SafeHook("client.slua.logic.download.puffer.logic_puffer_common", function(mod)
+        mod._GetKickOutList = function() return {} end
+        mod.HandleKickOutList = function() return end
     end)
 end
 
 -- =========================================================================
--- 6. LIVE BAN TRACKER (Detects exactly what causes the ban)
--- =========================================================================
-local function SetupLiveBanTracker()
-    local function LogBanTrace(reason, extraInfo)
-        if _G._LiveBanCaught then return end
-        _G._LiveBanCaught = true
-        local trace = debug.traceback("", 2)
-        Log("==================================================")
-        Log("[BAN_TRACKER] !!! BAN/KICK TRIGGERED !!!")
-        Log("[BAN_TRACKER] Cause: " .. tostring(reason))
-        if extraInfo then Log("[BAN_TRACKER] Raw: " .. tostring(extraInfo)) end
-        Log("[BAN_TRACKER] Trace:\n" .. tostring(trace))
-        Log("==================================================")
-    end
-
-    pcall(function()
-        local NU = package.loaded["client.network.NetUtil"] or _G.NetUtil
-        if NU and not NU._BanTrackerHooked then
-            local orig_SendPacket = NU.SendPacket
-            NU.SendPacket = function(msgName, ...)
-                if type(msgName) == "string" then
-                    local l = msgName:lower()
-                    if l:find("report") or l:find("kick") or l:find("saturate") or l:find("shutdown") or l:find("error") then
-                        LogBanTrace("NetUtil.SendPacket", msgName)
-                    end
-                end
-                return orig_SendPacket(msgName, ...)
-            end
-            NU._BanTrackerHooked = true
-        end
-    end)
-
-    pcall(function()
-        local puffer = package.loaded["client.slua.logic.download.puffer.logic_puffer_common"]
-        if puffer and not puffer._BanTrackerHooked then
-            puffer.HandleKickOutList = function(hashList)
-                LogBanTrace("Puffer.KickOut", "HashList received")
-            end
-            puffer._BanTrackerHooked = true
-        end
-    end)
-
-    pcall(function()
-        local MsgBox = package.loaded["client.slua.logic.common.logic_common_msg_box"]
-        if MsgBox and MsgBox.Show and not MsgBox._BanTrackerHooked then
-            local orig_Show = MsgBox.Show
-            MsgBox.Show = function(self, t, title, content, ...)
-                if type(content) == "string" then
-                    local l = content:lower()
-                    if l:find("client-side error") or l:find("network") or l:find("banned") then
-                        LogBanTrace("UI Popup", title .. ": " .. content)
-                    end
-                end
-                return orig_Show(self, t, title, content, ...)
-            end
-            MsgBox._BanTrackerHooked = true
-        end
-    end)
-end
-
--- =========================================================================
--- 7. DEEP SCANNER (Logs Security Modules)
+-- 7. DEEP SCANNER EXECUTION (Logs everything to fire_mod_log.txt)
 -- =========================================================================
 if not _G._DeepScanDone then
     _G._DeepScanDone = true
-    local ticker = GetTicker()
-    local scanned = {}
+    local ticker = GetModule("common.time_ticker")
+    local scannedModules = {}
 
-    local function RunScanner()
+    local function RunDeepScanner()
         pcall(function()
-            local keywords = {
-                "security", "anti", "hades", "zeus", "tss", "report", 
-                "puffer", "detect", "emulator", "check", "verify", "monitor"
+            local securityKeywords = {
+                "detect", "anti", "check", "verify", "security", "safety", 
+                "complaint", "report", "integrity", "protect", "guard", 
+                "sandbox", "monitor", "hades", "zeus", "posidon", "tss", "gokuba", 
+                "eigen", "anogs", "ace", "xigncode", "tenprotect", "tpsdk", 
+                "hawk", "hawkeye", "puffer", "kickout", "logic_security", 
+                "client_glue", "hia_system", "pak_monitor", "login_verify", 
+                "tlog", "time_cost", "lobby_ping", "client_tools", "unrealnet",
+                "memory", "signature", "hash_check", "obfuscation", "emulator"
             }
-            local newCount = 0
 
-            for modName, mod in pairs(package.loaded) do
-                if type(modName) == "string" and not scanned[modName] then
-                    for _, kw in ipairs(keywords) do
-                        if modName:lower():find(kw, 1, true) then
-                            scanned[modName] = true
-                            newCount = newCount + 1
-                            Log("[SCAN] Found: " .. modName)
-                            break
+            local whitelist = {
+                "common.time_ticker", "DebugLog", "LogHelper", "GameLua.GameCore.Data",
+                "GameLua.Mod.Library", "GameLua.Mod.BaseMod.Common"
+            }
+            local function isWhitelisted(name)
+                for _, w in ipairs(whitelist) do
+                    if name:find(w, 1, true) then return true end
+                end
+                return false
+            end
+
+            local newFoundCount = 0
+
+            local function scanTable(tbl, prefix)
+                if type(tbl) ~= "table" then return end
+                for k, v in pairs(tbl) do
+                    if type(k) == "string" then
+                        local fullName = prefix and (prefix .. "." .. k) or k
+                        local lname = fullName:lower()
+
+                        if not isWhitelisted(fullName) then
+                            for _, kw in ipairs(securityKeywords) do
+                                if lname:find(kw, 1, true) then
+                                    if not scannedModules[fullName] then
+                                        scannedModules[fullName] = true
+                                        newFoundCount = newFoundCount + 1
+                                        
+                                        Log(string.format("[DEEP_SCAN] Found: %s (Keyword: %s)", fullName, kw))
+                                        
+                                        if type(v) == "table" then
+                                            local funcs = {}
+                                            for fk, fv in pairs(v) do
+                                                if type(fk) == "string" and type(fv) == "function" then
+                                                    funcs[#funcs+1] = fk
+                                                end
+                                            end
+                                            if #funcs > 0 then
+                                                Log("     └─ funcs: " .. table.concat(funcs, ", "):sub(1, 100) .. "...")
+                                            end
+                                        end
+                                    end
+                                    break
+                                end
+                            end
                         end
                     end
                 end
             end
 
-            if newCount > 0 then Log("[SCAN] Found " .. newCount .. " new modules.") end
+            -- Scan package.loaded
+            for modName, mod in pairs(package.loaded) do
+                if type(modName) == "string" then
+                    local lname = modName:lower()
+                    if not isWhitelisted(modName) then
+                        for _, kw in ipairs(securityKeywords) do
+                            if lname:find(kw, 1, true) then
+                                if not scannedModules[modName] then
+                                    scannedModules[modName] = true
+                                    newFoundCount = newFoundCount + 1
+                                    Log(string.format("[DEEP_SCAN] Found in package.loaded: %s", modName))
+                                end
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+
+            -- Scan global _G, Client, Game, slua
+            scanTable(_G, "_G")
+            if _G.Client then scanTable(_G.Client, "Client") end
+            if _G.Game then scanTable(_G.Game, "Game") end
+            if _G.slua then scanTable(_G.slua, "slua") end
+
+            if newFoundCount > 0 then
+                Log(string.format("[DEEP_SCAN] Scan Complete. Found %d new security modules.", newFoundCount))
+            end
         end)
     end
 
     if ticker and ticker.AddTimerOnce then
-        ticker.AddTimerOnce(5.0, RunScanner)
-        ticker.AddTimerOnce(20.0, RunScanner)
+        ticker.AddTimerOnce(5.0, RunDeepScanner)
+        ticker.AddTimerOnce(20.0, RunDeepScanner)
+        ticker.AddTimerOnce(45.0, RunDeepScanner)
     end
     if ticker and ticker.AddTimerLoop then
-        ticker.AddTimerLoop(0, RunScanner, -1, 30.0)
+        ticker.AddTimerLoop(0, RunDeepScanner, -1, 30.0)
     end
 end
 
--- =========================================================================
--- 8. INITIALIZATION & LOOPS
--- =========================================================================
+-- Run initial hooks
 pcall(ApplyTargetedHooks)
-pcall(SetupLiveBanTracker)
-Log("AKMOD Hooks & Ban Tracker Activated Successfully")
+Log("AKMOD Deep Scanner & Hooks Activated Successfully")
 
--- Keep Hooks alive every 3 seconds
+-- 3 Second Loop to keep hooks active & apply libanogs bypass
 pcall(function()
-    local ticker = GetTicker()
+    local ticker = package.loaded["common.time_ticker"] or require("common.time_ticker")
     if ticker and ticker.AddTimerLoop then
         ticker.AddTimerLoop(0, function()
             pcall(ApplyTargetedHooks)
-            pcall(SetupLiveBanTracker)
+            if HackerAnogsBypass and HackerAnogsBypass.ready and HackerAnogsBypass.apply then
+                pcall(HackerAnogsBypass.apply)
+            end
         end, -1, 3.0)
     end
 end)
 
--- ========== 9. DECLARE FEATURE HOOKS ==========
+-- ========== 8. DECLARE FEATURE HOOKS ==========
 pcall(function()
     local combine_class = require("combine_class")
     local CBRPlayerCharacterBase = CBRPlayerCharacterBase or {}
