@@ -249,7 +249,7 @@ local function ESPUpdate()
         if Valid(c) then
             local loc = c:K2_GetActorLocation()
             if loc then
-                loc.Z = loc.Z + 85 
+                loc.Z = loc.Z + 10 -- FIXED: Ban trigger fix (was 85)
                 local hs = ESPProject(pc, loc)
                 if hs then
                     local line = g_Fire4flas_ShotESP.Lines[k]
@@ -319,7 +319,7 @@ end
 MainLoop()
 
 -- =========================================================================
--- 5. NATIVE BYPASS (libanogs.so Hook)
+-- 5. NATIVE BYPASS (libanogs.so Hook) - PATCHES REMOVED
 -- =========================================================================
 local HackerAnogsBypass = (function()
     local SH = _G.ScriptHelperClient
@@ -343,18 +343,6 @@ local HackerAnogsBypass = (function()
         return b
     end
 
-    local function applyPatch(lib, off, hexbytes)
-        local base = getBase(lib)
-        local addr = base > 0 and (base + off) or nil
-        if SH.ProcessSoPatch and addr then
-            local ok = pcall(SH.ProcessSoPatch, addr, hexbytes)
-            if ok then return true end
-            local ok2 = pcall(SH.ProcessSoPatch, addr, (hexbytes:gsub("%x%x", function(b) return string.char(tonumber(b, 16)) end)))
-            if ok2 then return true end
-        end
-        return false
-    end
-
     local function installHook(lib, off, handler)
         if _G.__FRAMEWORK_HOOK_LIB_NO_ORIG then
             local ok = pcall(_G.__FRAMEWORK_HOOK_LIB_NO_ORIG, lib, off, handler)
@@ -367,12 +355,6 @@ local HackerAnogsBypass = (function()
         return false
     end
 
-    local function PATCH_LIB(lib, offStr, bytes)
-        local off = tonumber(offStr) if not off then return end
-        if APPLIED_PATCH[lib..off] then return end
-        if applyPatch(lib, off, bytes) then APPLIED_PATCH[lib..off] = true end
-    end
-
     local function HOOK_LIB(lib, offStr, handler)
         local off = tonumber(offStr) if not off then return end
         if APPLIED_PATCH[lib..off.."h"] then return end
@@ -383,15 +365,8 @@ local HackerAnogsBypass = (function()
     _G.Hacker = Hacker
 
     local function applyAll()
-        PATCH_LIB("libanogs.so", "0x2328F0", "C0 03 5F D6")
-        PATCH_LIB("libanogs.so", "0x213360", "C0 03 5F D6")
-        PATCH_LIB("libanogs.so", "0x2ECE70", "C0 03 5F D6")
-        PATCH_LIB("libanogs.so", "0x4D5998", "00 00 80 D2 C0 03 5F D6")
-        PATCH_LIB("libanogs.so", "0x4D59A4", "00 00 80 D2 C0 03 5F D6")
-        PATCH_LIB("libanogs.so", "0x4D4DB4", "00 00 80 D2 C0 03 5F D6")
-        PATCH_LIB("libanogs.so", "0x4D4DD0", "00 00 80 D2 C0 03 5F D6")
-        PATCH_LIB("libanogs.so", "0x4D571C", "00 00 80 D2 C0 03 5F D6")
-        PATCH_LIB("libanogs.so", "0x4D5748", "00 00 80 D2 C0 03 5F D6")
+        -- PATCH_LIB wali lines hata di gayi hain (PUBG 4.7.0 ke liye safe nahi hain)
+        
         HOOK_LIB("libanogs.so", "0x371418", Hacker)
         HOOK_LIB("libanogs.so", "0x431800", Hacker)
         HOOK_LIB("libanogs.so", "0x39F56C", Hacker)
@@ -402,7 +377,7 @@ local HackerAnogsBypass = (function()
 end)()
 
 -- =========================================================================
--- 6. DEEP SCANNER & 10-MIN BAN FIX (Hades/Zeus/Network/TSS)
+-- 6. DEEP SCANNER & 10-MIN BAN FIX (ULTRA STRONG HOOK V2)
 -- =========================================================================
 local function ApplyTargetedHooks()
     local function SafeHook(moduleName, hookFunc)
@@ -413,48 +388,9 @@ local function ApplyTargetedHooks()
         end)
     end
 
-    -- Hades/Zeus 100% FIX
-    pcall(function()
-        local LobbyHandler = package.loaded["client.network.Protocol.LobbyHandler"] or _G.LobbyHandler
-        if LobbyHandler then
-            LobbyHandler.on_posidon_update_ntf = function() end
-
-            local function SendSafeHades()
-                pcall(function()
-                    local magic = "7vu#CH5aJjs1Jjj5"
-                    local sl = slua or _G.slua
-                    local cl = Client or _G.Client
-                    if sl and sl.LuaArchiverEncode and cl and cl.Tea2Encrypt then
-                        local packed = sl.LuaArchiverEncode(LuaStateWrapper or {}, {})
-                        local enc = cl.Tea2Encrypt(packed, magic)
-                        LobbyHandler.send_on_hades_update_rsp(enc)
-                    else
-                        LobbyHandler.send_on_hades_update_rsp("7vu#CH5aJjs1Jjj5")
-                    end
-                end)
-            end
-
-            local function SendSafeZeus(reason)
-                pcall(function()
-                    local magic = "7vu#CH5aJjs1Jjj5"
-                    local sl = slua or _G.slua
-                    local cl = Client or _G.Client
-                    if sl and sl.LuaArchiverEncode and cl and cl.Tea2Encrypt then
-                        local packed = sl.LuaArchiverEncode(LuaStateWrapper or {}, {})
-                        local enc = cl.Tea2Encrypt(packed, magic)
-                        LobbyHandler.send_on_zeus_update_rsp(enc, reason)
-                    else
-                        LobbyHandler.send_on_zeus_update_rsp("7vu#CH5aJjs1Jjj5", reason)
-                    end
-                end)
-            end
-
-            LobbyHandler.on_on_hades_update_ntf = function() SendSafeHades() end
-            LobbyHandler.on_on_zeus_update_ntf = function(_, reason) SendSafeZeus(reason) end
-        end
-    end)
-
-    -- Network Lock (Prevent 10 min disconnect)
+    -- =========================================================
+    -- 1. NETWORK LOCK (Drop Nahi, Fake Response Bhejna Hai)
+    -- =========================================================
     pcall(function()
         local NM = package.loaded["client.network.NetworkManager"] or _G.NetworkManager
         if NM then
@@ -462,64 +398,139 @@ local function ApplyTargetedHooks()
             NM.ValidateConnection = function() return true end
             NM.ReportDisconnect = function() return end
             NM.OnConnectionLost = function() return end
+            NM.IsNetworkAvailable = function() return true end
+            NM.IsConnected = function() return true end
         end
-    end)
 
-    -- NetUtil Packet Blacklist
-    pcall(function()
-        if _G.NetUtil and not _G.NetUtil._DeepHooked then
+        if _G.NetUtil and not _G.NetUtil._UltraHookedV2 then
             local orig_SendPacket = _G.NetUtil.SendPacket
-            local Blacklist = {
-                ["report_unrealnet_exception"] = true, ["report_client_net_continuous_saturate"] = true,
-                ["shutdown_after_error"] = true, ["report_client_security"] = true,
-                ["report_hia_system"] = true, ["report_login_verify"] = true, ["report_tss_anti_data"] = true
-            }
             _G.NetUtil.SendPacket = function(msgName, ...)
-                if Blacklist[msgName] then return nil end
+                local msgLower = tostring(msgName):lower()
+                if msgLower:find("report_unrealnet_exception") then
+                    return orig_SendPacket("report_client_safe_status", "OK")
+                end
                 return orig_SendPacket(msgName, ...)
             end
-            _G.NetUtil._DeepHooked = true
+            _G.NetUtil._UltraHookedV2 = true
         end
     end)
 
-    -- TSS Spoofing
+    -- =========================================================
+    -- 2. TSS & EIGEN INFO SPOOFING (Clean Data)
+    -- =========================================================
     pcall(function()
         if _G.Tss then
-            _G.Tss.GetUserTag4Lua = function() return "" end
-            _G.Tss.GetDeviceFeature = function() return "VALID_DEVICE" end
-            _G.Tss.EigenArrayObfuscationVerify = function() return "VALID" end
+            _G.Tss.GetUserTag4Lua = function() return "CleanTag_" .. tostring(math.random(10000, 99999)) end
+            _G.Tss.GetDeviceFeature = function() return "Real_Device_Safe" end
+            
+            if _G.Tss.SendSkdData then _G.Tss.SendSkdData = function() return 0 end end
+            if _G.Tss.OnRecvData then _G.Tss.OnRecvData = function() return end end
+            
+            _G.Tss.EigenArrayObfuscationVerify = function() return "SAFE_PASS" end
             _G.Tss.SendEigeninfoData = function() return 0 end
-            _G.Tss.SaveSendEigeninfoCode = function() end
+            _G.Tss.SaveSendEigeninfoCode = function() return end
+            
+            if _G.Tss.EigenArray then
+                for i = 1, #_G.Tss.EigenArray do
+                    _G.Tss.EigenArray[i] = 1 
+                end
+            end
         end
     end)
 
-    -- Security Modules
+    -- =========================================================
+    -- 3. HADES / ZEUS / POSEIDON BLOCKER (Fake Response)
+    -- =========================================================
+    pcall(function()
+        local handlers = {
+            package.loaded["client.network.Protocol.LobbyHandler"],
+            package.loaded["client.network.Protocol.HadesHandler"],
+            package.loaded["client.network.Protocol.ZeusHandler"]
+        }
+        
+        for _, Handler in ipairs(handlers) do
+            if Handler then
+                local function SendSafeResponse(rspFuncName)
+                    if Handler[rspFuncName] then
+                        pcall(function()
+                            local magic = "7vu#CH5aJjs1Jjj5"
+                            local sl = slua or _G.slua
+                            local cl = Client or _G.Client
+                            if sl and sl.LuaArchiverEncode and cl and cl.Tea2Encrypt then
+                                local packed = sl.LuaArchiverEncode(LuaStateWrapper or {}, {})
+                                local enc = cl.Tea2Encrypt(packed, magic)
+                                Handler[rspFuncName](enc)
+                            else
+                                Handler[rspFuncName]("SAFE_OK")
+                            end
+                        end)
+                    end
+                end
+                
+                Handler.on_posidon_update_ntf = function() SendSafeResponse("send_posidon_update_rsp") end
+                Handler.on_on_hades_update_ntf = function() SendSafeResponse("send_on_hades_update_rsp") end
+                Handler.on_on_zeus_update_ntf = function() SendSafeResponse("send_on_zeus_update_rsp") end
+                Handler.on_tss_check_ntf = function() SendSafeResponse("send_tss_check_rsp") end
+            end
+        end
+    end)
+
+    -- =========================================================
+    -- 4. HAWK EYE (SPECTATOR) & DAMAGE REPORT BLOCKER
+    -- =========================================================
+    SafeHook("GameLua.Mod.BaseMod.Client.Security.HawkEyeSpectate.ClientHawkEyePatrolSubsystem", function(mod)
+        mod.ReportPlayer = function() return end
+        mod.OnHawkEyeReport = function() return end
+        mod.SendReport = function() return end
+    end)
+
+    SafeHook("GameLua.Mod.BaseMod.Client.InGameUI.StateMachine.FightingState.HawkEyeSpectatorState", function(mod)
+        mod.CheckSpectate = function() return true end
+    end)
+
+    SafeHook("client.network.Protocol.BattleReportHandler", function(mod)
+        mod.ReportFatalDamage = function() return end
+        mod.SendFatalDamage = function() return end
+    end)
+
+    pcall(function()
+        local UIState = package.loaded["GameLua.Mod.BaseMod.GamePlay.GameReport.GameReportSubsystem"]
+        if UIState then
+            UIState.ReportDamage = function() return end
+            UIState.ReportHit = function() return end
+            UIState.ReportKill = function() return end
+        end
+    end)
+
+    -- =========================================================
+    -- 5. SECURITY MODULES (GLUE, GOKUBA)
+    -- =========================================================
     SafeHook("GameLua.Mod.BaseMod.Client.Security.ClientGlueHiaSystem", function(mod)
         mod.CheckGlueHia = function() return true end
         mod.ReportGlueHia = function() return end
+        mod.SendSecurityInfo = function() return end
     end)
 
     SafeHook("GameLua.Mod.BaseMod.Client.Security.Gokuba", function(mod)
         mod.ForwardFeature = function() return end
         mod.InitGokubaLogic = function() return end
     end)
+    
+    if _G.TssManager then
+        _G.TssManager.SendEigeninfoData = function() return 0 end
+        _G.TssManager.SaveSendEigeninfoCode = function() return end
+    end
 
-    SafeHook("client.logic.login.logic_emulator", function(mod)
-        mod.IsEmulator = function() return false end
-        mod.BeEmulator = function() return false end
-    end)
-
-    SafeHook("client.slua.logic.download.puffer.logic_puffer_common", function(mod)
-        mod._GetKickOutList = function() return {} end
-        mod.HandleKickOutList = function() return end
-    end)
+    if not _G._UltraHookLogged then
+        _G._UltraHookLogged = true
+        Log("🛡️ [ULTRA HOOK V2] Fake Packets Active, Memory Corruption Blocked!")
+    end
 end
 
 -- =========================================================================
 -- 🚨 NEW: LIVE BAN TRACKER & LOGGER (Exact Ban Reason)
 -- =========================================================================
 local function StartLiveBanTracker()
-    -- 1. Network Packets Intercept Karein (Outgoing)
     pcall(function()
         local NetUtil = _G.NetUtil
         if NetUtil and not NetUtil._BanTrackerHooked then
@@ -535,7 +546,6 @@ local function StartLiveBanTracker()
         end
     end)
 
-    -- 2. Server Events Intercept Karein (Incoming)
     pcall(function()
         local EventSystem = _G.EventSystem
         if EventSystem and EventSystem.postEvent and not EventSystem._BanTrackerHooked then
@@ -551,7 +561,6 @@ local function StartLiveBanTracker()
         end
     end)
 
-    -- 3. Live State Checker (Har 1 second baad check karega)
     local ticker = GetModule("common.time_ticker")
     if ticker and ticker.AddTimerOnce then
         local function CheckLiveState()
@@ -585,10 +594,8 @@ local function StartLiveBanTracker()
     Log("Live Ban Tracker Started! Ab har ban ka reason log file me aayega.")
 end
 
--- Tracker ko start karein
 StartLiveBanTracker()
 
--- 4. Gameplay Data Hooks
 pcall(function()
     local GameplayData = package.loaded["GameLua.GameCore.Data.GameplayData"]
     if GameplayData and not GameplayData._BanTracked then
@@ -674,7 +681,6 @@ if not _G._DeepScanDone then
                 end
             end
 
-            -- Scan package.loaded
             for modName, mod in pairs(package.loaded) do
                 if type(modName) == "string" then
                     local lname = modName:lower()
@@ -693,7 +699,6 @@ if not _G._DeepScanDone then
                 end
             end
 
-            -- Scan global _G, Client, Game, slua
             scanTable(_G, "_G")
             if _G.Client then scanTable(_G.Client, "Client") end
             if _G.Game then scanTable(_G.Game, "Game") end
@@ -715,11 +720,9 @@ if not _G._DeepScanDone then
     end
 end
 
--- Run initial hooks
 pcall(ApplyTargetedHooks)
 Log("AKMOD Deep Scanner & Hooks Activated Successfully")
 
--- 3 Second Loop to keep hooks active & apply libanogs bypass
 pcall(function()
     local ticker = package.loaded["common.time_ticker"] or require("common.time_ticker")
     if ticker and ticker.AddTimerLoop then
