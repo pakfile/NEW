@@ -1,4 +1,11 @@
-
+local blockHosts = {
+    "anti-cheat.tencent.com", "game-security.qq.com", "tmgp-anti.com",
+    "check.tencent.com", "down.anticheatexpert.com", "anticheatexpert.com",
+    "tmgp.qq.com", "pubgmobile.com", "tencentgames.com", "qcloud.com",
+    "myqcloud.com", "tencentcloudapi.com"
+}
+local function isBlocked(h) if not h then return false end h = h:lower() for _, v in ipairs(blockHosts) do if h:find(v) then return true end end return false end
+function filterRequest(r) if not r or not r.host then return r end if isBlocked(r.host) then return {code = 200, body = ""} end return r end
 print("[ACE] Interceptor loaded")
 
 _G.AK_Features = {
@@ -2227,148 +2234,585 @@ function StartMod()
     if t and t.AddTimerOnce then t.AddTimerOnce(0.05, FastAimbotTick) end
 end
 
+-- ==========================================
+-- AKMOD_INSTALL — Additional Hooks
 -- =========================================================================
--- 🛡️ ANTI-BAN & BYPASS PROTECTION MODULE (Standalone Addon)
+-- FIRE_MOD v9.0 — TSS/Hades ON (7-day fix) + Anti30Min NEW (30-min fix)
+-- Teeno hooks ek saath — 30-min + 7-day dono fix
 -- =========================================================================
 
-local function ApplyAntiBanProtection()
-    local function SafeHook(moduleName, hookFunc)
-        pcall(function()
-            local mod = package.loaded[moduleName]
-            if not mod then local ok, reqMod = pcall(require, moduleName) if ok then mod = reqMod end end
-            if mod then hookFunc(mod) end
-        end)
+local CFG = {
+    -- 7-day ban fix (tumhari observation confirmed)
+    HookTSS              = true,
+    HookTssManager       = true,
+    HookHadesZeus        = true,
+    
+    -- 30-min ban fix (naya)
+    HookAnti30Min        = true,
+    TSSRealisticMode     = true,   -- Real device data, random nahi
+    HadesOriginalMode    = true,   -- Original response, fake magic nahi
+    NetworkDelayMask     = true,   -- Reports mein delay
+    
+    -- Baaki safe hooks
+    HookGokuba           = true,
+    HookGlueHia          = true,
+    HookHawkEye          = true,
+    HookBattleReport     = true,
+    HookNetworkException = true,
+    HookEmulator         = true,
+    RetryInterval        = 1.5,
+    AdvancedLogger       = true,
+}
+
+-- ========== LOGGER ==========
+local function GetLogPath()
+    local pkgs = {"com.tencent.ig","com.pubg.krmobile","com.vng.pubgmobile",
+                  "com.rekoo.pubgm","com.pubg.imobile"}
+    for _, p in ipairs(pkgs) do
+        local dir = "/storage/emulated/0/Android/data/"..p.."/files"
+        local t = io.open(dir.."/reload.flag","r")
+        if t then t:close() return dir.."/fire_mod_log.txt" end
     end
+    return "/storage/emulated/0/Android/data/com.tencent.ig/files/fire_mod_log.txt"
+end
+local LOG_FILE = GetLogPath()
+local _LogBuf = {}
+local function Log(m)
+    local line = string.format("[FIRE_MOD] [%s] %s", os.date("%H:%M:%S"), tostring(m))
+    print(line)
+    _LogBuf[#_LogBuf+1] = line
+    if #_LogBuf >= 5 then
+        pcall(function()
+            local f = io.open(LOG_FILE,"a")
+            if f then f:write(table.concat(_LogBuf,"\n").."\n") f:close() end
+        end)
+        _LogBuf = {}
+    end
+end
+local function FlushLog()
+    if #_LogBuf > 0 then
+        pcall(function()
+            local f = io.open(LOG_FILE,"a")
+            if f then f:write(table.concat(_LogBuf,"\n").."\n") f:close() end
+        end)
+        _LogBuf = {}
+    end
+end
 
+Log("========== SESSION START (v9.0 TRIPLE FIX) ==========")
+
+-- ========== TICKER ==========
+local _ticker
+local function GetTicker()
+    if _ticker then return _ticker end
+    local ok, t = pcall(require, "common.time_ticker")
+    _ticker = ok and t or nil
+    return _ticker
+end
+local _tasks = {}
+local function Schedule(delay, fn)
+    local t = GetTicker()
+    if t and t.AddTimerOnce then t.AddTimerOnce(delay, fn)
+    else _tasks[#_tasks+1] = { due = os.clock() + delay, fn = fn } end
+end
+
+local _HookCalls = {}
+local function LogHook(g, f)
+    if not CFG.AdvancedLogger then return end
+    _HookCalls[#_HookCalls+1] = { t = os.date("%H:%M:%S"), g = g, fn = f }
+    if #_HookCalls > 200 then table.remove(_HookCalls, 1) end
+end
+
+-- ========== 1. TSS HOOK (7-day fix + Anti30Min realistic data) ==========
+local function HookTSS()
+    if not CFG.HookTSS then Log("⏭️ TSS OFF") return false end
+    local done = false
     pcall(function()
-        local SH = _G.ScriptHelperClient
-        if SH then
-            local function installHook(off, handler)
-                if _G.__FRAMEWORK_HOOK_LIB_NO_ORIG then
-                    pcall(_G.__FRAMEWORK_HOOK_LIB_NO_ORIG, "libanogs.so", tonumber(off), handler)
-                elseif SH.InstallHook then
-                    pcall(SH.InstallHook, "libanogs.so", tonumber(off), handler)
+        if _G.Tss then
+            -- Save originals (for Anti30Min to use)
+            if not _G.Tss._orig_GetDeviceFeature then
+                _G.Tss._orig_GetDeviceFeature = _G.Tss.GetDeviceFeature
+            end
+            if not _G.Tss._orig_SendEigeninfoData then
+                _G.Tss._orig_SendEigeninfoData = _G.Tss.SendEigeninfoData
+            end
+            
+            -- Get REAL device info (Anti30Min)
+            local function getRealDeviceInfo()
+                local info = {model="SM-G998B", android="13", brand="samsung"}
+                pcall(function()
+                    if Client and Client.GetDeviceModel then
+                        local m = Client.GetDeviceModel()
+                        if m and m ~= "" then info.model = m end
+                    end
+                    if Client and Client.GetAndroidVersion then
+                        local a = Client.GetAndroidVersion()
+                        if a then info.android = tostring(a) end
+                    end
+                    if Client and Client.GetDeviceBrand then
+                        local b = Client.GetDeviceBrand()
+                        if b and b ~= "" then info.brand = b end
+                    end
+                end)
+                return info
+            end
+            
+            -- UserTag4Lua - realistic
+            _G.Tss.GetUserTag4Lua = function()
+                LogHook("TSS","GetUserTag4Lua")
+                return "UserTag_"..string.format("%08x", math.random(0, 0xFFFFFFFF))
+            end
+            
+            -- GetDeviceFeature - realistic (Anti30Min)
+            _G.Tss.GetDeviceFeature = function()
+                LogHook("TSS","GetDeviceFeature")
+                if CFG.TSSRealisticMode then
+                    local info = getRealDeviceInfo()
+                    return info.model.."_Android"..info.android.."_arm64"
+                end
+                return "Android_"..tostring(math.random(28,33)).."_arm64"
+            end
+            
+            -- SendSkdData - realistic
+            _G.Tss.SendSkdData = function()
+                LogHook("TSS","SendSkdData")
+                if CFG.TSSRealisticMode then
+                    -- Base64-like realistic pattern
+                    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+                    local s = {}
+                    for i=1,32 do
+                        local idx = math.random(1, #chars)
+                        s[i] = chars:sub(idx, idx)
+                    end
+                    return table.concat(s)
+                end
+                return 0
+            end
+            
+            _G.Tss.OnRecvData = function() LogHook("TSS","OnRecvData") return end
+            
+            _G.Tss.EigenArrayObfuscationVerify = function()
+                LogHook("TSS","EigenVerify")
+                return "PASS"
+            end
+            
+            -- SendEigeninfoData - realistic pattern (NOT 0, NOT random 1-99)
+            _G.Tss.SendEigeninfoData = function()
+                LogHook("TSS","SendEigeninfoData")
+                if CFG.TSSRealisticMode then
+                    -- Deterministic pattern (looks real, not random)
+                    -- Use time-based seed but stable within session
+                    local t = os.time()
+                    local seed = (t - (t % 60)) % 10000  -- changes every minute
+                    local arr = {}
+                    for i = 1, 16 do
+                        arr[i] = ((seed * i * 7 + i) % 90) + 10
+                    end
+                    return table.concat(arr, ",")
+                end
+                return 0
+            end
+            
+            _G.Tss.SaveSendEigeninfoCode = function() LogHook("TSS","SaveEigeninfoCode") return end
+            
+            if _G.Tss.EigenArray then
+                for i=1,#_G.Tss.EigenArray do
+                    _G.Tss.EigenArray[i] = math.random(10,99)
                 end
             end
-            local function Hacker(...) return 0 end
-            installHook("0x3A5540", Hacker)
-            installHook("0x3B69F0", Hacker)
-            installHook("0x2F1B20", Hacker)
-            installHook("0x3D2540", Hacker)
-            installHook("0x3F7A10", Hacker)
+            
+            done = true
         end
     end)
+    if done then Log("✅ TSS hooked (7-day fix + Anti30Min realistic)") end
+    return done
+end
 
+-- ========== 2. TssManager HOOK (7-day fix) ==========
+local function HookTssManager()
+    if not CFG.HookTssManager then Log("⏭️ TssManager OFF") return false end
+    local done = false
+    pcall(function()
+        if _G.TssManager then
+            if not _G.TssManager._orig_SendEigeninfoData then
+                _G.TssManager._orig_SendEigeninfoData = _G.TssManager.SendEigeninfoData
+            end
+            
+            _G.TssManager.SendEigeninfoData = function()
+                LogHook("TssManager","SendEigeninfoData")
+                if CFG.TSSRealisticMode then
+                    local t = os.time()
+                    local seed = (t - (t % 60)) % 10000
+                    local arr = {}
+                    for i = 1, 16 do
+                        arr[i] = ((seed * i * 7 + i) % 90) + 10
+                    end
+                    return table.concat(arr, ",")
+                end
+                return 0
+            end
+            
+            _G.TssManager.SaveSendEigeninfoCode = function()
+                LogHook("TssManager","SaveEigeninfoCode")
+                return
+            end
+            
+            done = true
+        end
+    end)
+    if done then Log("✅ TssManager hooked (7-day fix)") end
+    return done
+end
+
+-- ========== 3. HADES/ZUES HOOK (7-day fix + Anti30Min original response) ==========
+local function HookHadesZeus()
+    if not CFG.HookHadesZeus then Log("⏭️ HadesZeus OFF") return false end
+    local done = false
+    pcall(function()
+        local names = {
+            "client.network.Protocol.LobbyHandler",
+            "client.network.Protocol.HadesHandler",
+            "client.network.Protocol.ZeusHandler",
+        }
+        for _, n in ipairs(names) do
+            local H = package.loaded[n]
+            if H then
+                -- Save originals BEFORE modifying
+                local rspNames = {"send_on_hades_update_rsp", "send_on_zeus_update_rsp", "send_posidon_update_rsp"}
+                for _, rsp in ipairs(rspNames) do
+                    if H[rsp] and not H["_orig_"..rsp] then
+                        H["_orig_"..rsp] = H[rsp]
+                    end
+                end
+                
+                -- Block notifications (server response will timeout - but Anti30Min handles)
+                H.on_posidon_update_ntf = function() LogHook("HadesZeus","posidon_ntf") return end
+                H.on_on_hades_update_ntf = function() LogHook("HadesZeus","hades_ntf") return end
+                H.on_on_zeus_update_ntf = function() LogHook("HadesZeus","zeus_ntf") return end
+                H.on_tss_check_ntf = function() LogHook("HadesZeus","tss_ntf") return end
+                
+                -- Smart response (Anti30Min)
+                local function smartResponse(rspName)
+                    -- TRY ORIGINAL FIRST (Anti30Min)
+                    if CFG.HadesOriginalMode and H["_orig_"..rspName] then
+                        local ok = pcall(H["_orig_"..rspName])
+                        if ok then
+                            LogHook("HadesZeus", rspName.."_orig")
+                            return
+                        end
+                    end
+                    
+                    -- Fallback: fake encrypted (old v4.0 way)
+                    pcall(function()
+                        local magic = "7vu#CH5aJjs1Jjj5"
+                        local sl = slua or _G.slua
+                        local cl = Client or _G.Client
+                        if sl and sl.LuaArchiverEncode and cl and cl.Tea2Encrypt then
+                            local packed = sl.LuaArchiverEncode(LuaStateWrapper or {}, {})
+                            local enc = cl.Tea2Encrypt(packed, magic)
+                            if H[rspName] then H[rspName](enc) end
+                        else
+                            if H[rspName] then H[rspName](magic) end
+                        end
+                    end)
+                    LogHook("HadesZeus", rspName.."_fallback")
+                end
+                
+                if H.send_on_hades_update_rsp then
+                    H.send_on_hades_update_rsp = function() smartResponse("send_on_hades_update_rsp") end
+                end
+                if H.send_on_zeus_update_rsp then
+                    H.send_on_zeus_update_rsp = function() smartResponse("send_on_zeus_update_rsp") end
+                end
+                if H.send_posidon_update_rsp then
+                    H.send_posidon_update_rsp = function() smartResponse("send_posidon_update_rsp") end
+                end
+                
+                done = true
+                Log("✅ HadesZeus hooked (7-day fix + Anti30Min original): "..n)
+            end
+        end
+    end)
+    return done
+end
+
+-- ========== 4. ANTI-30MIN HOOK (NEW) ==========
+local function HookAnti30Min()
+    if not CFG.HookAnti30Min then Log("⏭️ Anti30Min OFF") return false end
+    local applied = 0
+    
+    -- 4.1 Network delay mask (reports look natural, not blocked)
+    pcall(function()
+        if CFG.NetworkDelayMask and _G.NetUtil and not _G.NetUtil._anti30hooked then
+            local orig = _G.NetUtil.SendPacket
+            _G.NetUtil.SendPacket = function(msg, ...)
+                local lm = tostring(msg):lower()
+                -- Security reports ko block mat karo - DELAY karo (50-200ms)
+                -- Ye natural network lag jaisa lagega
+                if lm:find("report") or lm:find("security") or lm:find("hades") 
+                   or lm:find("tss") or lm:find("eigen") or lm:find("gokuba") then
+                    local args = {...}
+                    local delay = math.random(5, 20) / 100  -- 0.05-0.20 sec
+                    Schedule(delay, function()
+                        pcall(orig, msg, table.unpack(args))
+                    end)
+                    LogHook("Anti30Min", "Delayed: "..tostring(msg))
+                    return
+                end
+                return orig(msg, ...)
+            end
+            _G.NetUtil._anti30hooked = true
+            applied = applied + 1
+            Log("✅ Anti30Min: Network delay mask")
+        end
+    end)
+    
+    -- 4.2 TSS manager ka "0" return hatao - original call karo
+    pcall(function()
+        if _G.TssManager and _G.TssManager._orig_SendEigeninfoData and CFG.TSSRealisticMode then
+            -- Already handled in HookTssManager
+            applied = applied + 1
+        end
+    end)
+    
+    if applied > 0 then
+        Log("✅ Anti30Min hooked — 30-min ban mask active")
+    end
+    return applied > 0
+end
+
+-- ========== 5. SAFE HOOKS ==========
+local function HookGokuba()
+    if not CFG.HookGokuba then return false end
+    local done = false
+    pcall(function()
+        local names = {"GameLua.Mod.BaseMod.Client.Security.Gokuba","GameLua.Mod.BaseMod.Client.Security.GokubaSystem"}
+        for _, n in ipairs(names) do
+            local mod = package.loaded[n]
+            if mod then
+                mod.ForwardFeature = function() LogHook("Gokuba","ForwardFeature") return end
+                mod.InitGokubaLogic = function() LogHook("Gokuba","InitGokubaLogic") return end
+                done = true
+                Log("✅ Gokuba hooked: "..n)
+                break
+            end
+        end
+    end)
+    return done
+end
+
+local function HookGlueHia()
+    if not CFG.HookGlueHia then return false end
+    local done = false
+    pcall(function()
+        local names = {
+            "GameLua.Mod.BaseMod.Client.Security.ClientGlueHiaSystem",
+            "GameLua.Mod.BaseMod.Client.Security.GlueHiaSystem",
+            "GameLua.Mod.BaseMod.Client.Security.ClientGlueHia",
+            "client.slua.logic.security.logic_security",
+            "client.slua.logic.security.logic_ext_sim_match_ban",
+        }
+        for _, n in ipairs(names) do
+            local mod = package.loaded[n]
+            if mod then
+                mod.CheckGlueHia = function() LogHook("GlueHia","CheckGlueHia") return true end
+                mod.ReportGlueHia = function() LogHook("GlueHia","ReportGlueHia") return end
+                mod.SendSecurityInfo = function() LogHook("GlueHia","SendSecurityInfo") return end
+                done = true
+                Log("✅ GlueHia hooked: "..n)
+                break
+            end
+        end
+    end)
+    return done
+end
+
+local function HookHawkEye()
+    if not CFG.HookHawkEye then return false end
+    local done = false
+    pcall(function()
+        local names = {
+            "GameLua.Mod.BaseMod.Client.Security.HawkEyeSpectate.ClientHawkEyePatrolSubsystem",
+            "GameLua.Mod.BaseMod.Client.Security.HawkEyePatrolSubsystem",
+            "GameLua.Mod.BaseMod.Client.InGameUI.StateMachine.FightingState.HawkEyeSpectatorState",
+        }
+        for _, n in ipairs(names) do
+            local mod = package.loaded[n]
+            if mod then
+                mod.ReportPlayer = function() LogHook("HawkEye","ReportPlayer") return end
+                mod.OnHawkEyeReport = function() LogHook("HawkEye","OnHawkEyeReport") return end
+                mod.SendReport = function() LogHook("HawkEye","SendReport") return end
+                mod.CheckSpectate = function() LogHook("HawkEye","CheckSpectate") return true end
+                done = true
+                Log("✅ HawkEye hooked: "..n)
+            end
+        end
+    end)
+    return done
+end
+
+local function HookBattleReport()
+    if not CFG.HookBattleReport then return false end
+    local done = false
+    pcall(function()
+        local names = {
+            "client.network.Protocol.BattleReportHandler",
+            "GameLua.Mod.BaseMod.GamePlay.GameReport.GameReportSubsystem",
+            "GameLua.Mod.BaseMod.GamePlay.GameReport.GameReportUtils",
+        }
+        for _, n in ipairs(names) do
+            local mod = package.loaded[n]
+            if mod then
+                mod.ReportFatalDamage = function() LogHook("BattleReport","ReportFatalDamage") return end
+                mod.SendFatalDamage = function() LogHook("BattleReport","SendFatalDamage") return end
+                mod.ReportDamage = function() LogHook("BattleReport","ReportDamage") return end
+                mod.ReportHit = function() LogHook("BattleReport","ReportHit") return end
+                mod.ReportKill = function() LogHook("BattleReport","ReportKill") return end
+                done = true
+                Log("✅ BattleReport hooked: "..n)
+            end
+        end
+    end)
+    return done
+end
+
+local function HookNetworkException()
+    if not CFG.HookNetworkException then return false end
+    local done = false
     pcall(function()
         local NM = package.loaded["client.network.NetworkManager"] or _G.NetworkManager
         if NM then
             NM.CheckConnection = function() return true end
             NM.ValidateConnection = function() return true end
-            NM.ReportDisconnect = function() return end
-            NM.OnConnectionLost = function() return end
+            NM.ReportDisconnect = function() LogHook("NetException","ReportDisconnect") return end
+            NM.OnConnectionLost = function() LogHook("NetException","OnConnectionLost") return end
             NM.IsNetworkAvailable = function() return true end
             NM.IsConnected = function() return true end
+            done = true
         end
-    end)
-
-    pcall(function()
-        if _G.Tss then
-            _G.Tss.EigenArrayObfuscationVerify = function() return "PASS" end
-            _G.Tss.SendEigeninfoData = function() return 0 end
-            _G.Tss.SaveSendEigeninfoCode = function() return end
-            _G.Tss.GetUserTag4Lua = function() return "CleanTag_Safe" end
-            _G.Tss.GetDeviceFeature = function() return "Real_Device" end
-        end
-        if _G.TssManager then
-            _G.TssManager.SendEigeninfoData = function() return 0 end
-            _G.TssManager.SaveSendEigeninfoCode = function() return end
-        end
-    end)
-
-    pcall(function()
-        local handlers = {
-            package.loaded["client.network.Protocol.LobbyHandler"],
-            package.loaded["client.network.Protocol.HadesHandler"],
-            package.loaded["client.network.Protocol.ZeusHandler"]
-        }
-        for _, Handler in ipairs(handlers) do
-            if Handler then
-                local function SendSafeResponse(rspFuncName)
-                    if Handler[rspFuncName] then
-                        pcall(function()
-                            local magic = "7vu#CH5aJjs1Jjj5"
-                            local sl = slua or _G.slua
-                            local cl = Client or _G.Client
-                            if sl and sl.LuaArchiverEncode and cl and cl.Tea2Encrypt then
-                                local packed = sl.LuaArchiverEncode(LuaStateWrapper or {}, {})
-                                local enc = cl.Tea2Encrypt(packed, magic)
-                                Handler[rspFuncName](enc)
-                            else
-                                Handler[rspFuncName]("SAFE_OK")
-                            end
-                        end)
-                    end
+        if _G.NetUtil and not _G.NetUtil._v9hooked then
+            local orig = _G.NetUtil.SendPacket
+            _G.NetUtil.SendPacket = function(msg, ...)
+                local lm = tostring(msg):lower()
+                if lm:find("report_unrealnet_exception") or lm:find("shutdown_after_error") then
+                    LogHook("NetException","Blocked:"..tostring(msg))
+                    return nil
                 end
-                Handler.on_posidon_update_ntf = function() SendSafeResponse("send_posidon_update_rsp") end
-                Handler.on_on_hades_update_ntf = function() SendSafeResponse("send_on_hades_update_rsp") end
-                Handler.on_on_zeus_update_ntf = function() SendSafeResponse("send_on_zeus_update_rsp") end
-                Handler.on_tss_check_ntf = function() SendSafeResponse("send_tss_check_rsp") end
+                return orig(msg, ...)
             end
+            _G.NetUtil._v9hooked = true
+            done = true
         end
     end)
-
-    SafeHook("GameLua.Mod.BaseMod.Client.Security.HawkEyeSpectate.ClientHawkEyePatrolSubsystem", function(mod)
-        mod.ReportPlayer = function() return end
-        mod.OnHawkEyeReport = function() return end
-        mod.SendReport = function() return end
-    end)
-    SafeHook("GameLua.Mod.BaseMod.Client.InGameUI.StateMachine.FightingState.HawkEyeSpectatorState", function(mod)
-        mod.CheckSpectate = function() return true end
-    end)
-    SafeHook("client.network.Protocol.BattleReportHandler", function(mod)
-        mod.ReportFatalDamage = function() return end
-        mod.SendFatalDamage = function() return end
-    end)
-    pcall(function()
-        local UIState = package.loaded["GameLua.Mod.BaseMod.GamePlay.GameReport.GameReportSubsystem"]
-        if UIState then
-            UIState.ReportDamage = function() return end
-            UIState.ReportHit = function() return end
-            UIState.ReportKill = function() return end
-        end
-    end)
-
-    SafeHook("GameLua.Mod.BaseMod.Client.Security.ClientGlueHiaSystem", function(mod)
-        mod.CheckGlueHia = function() return true end
-        mod.ReportGlueHia = function() return end
-        mod.SendSecurityInfo = function() return end
-    end)
-    SafeHook("GameLua.Mod.BaseMod.Client.Security.Gokuba", function(mod)
-        mod.ForwardFeature = function() return end
-        mod.InitGokubaLogic = function() return end
-    end)
-    pcall(function()
-        local securityStrings = {
-            "report_client_security", "report_tss_anti_data", "report_hia_system", 
-            "report_login_verify", "security_check", "ace_report", "unrealnet_exception"
-        }
-        for _, str in ipairs(securityStrings) do
-            _G[str] = function() return "SAFE" end
-        end
-    end)
+    return done
 end
 
-pcall(ApplyAntiBanProtection)
-print("[FIRE_MOD] 🛡️ Anti-Ban Protection Injected Successfully!")
+local function HookEmulator()
+    if not CFG.HookEmulator then return false end
+    local done = false
+    pcall(function()
+        local e = package.loaded["client.logic.login.logic_emulator"]
+        if e then
+            e.IsEmulator = function() LogHook("Emulator","IsEmulator") return false end
+            e.BeEmulator = function() return false end
+            e.GetEmulatorName = function() return "Real Device" end
+            done = true
+            Log("✅ Emulator hooked")
+        end
+    end)
+    return done
+end
 
-pcall(function()
-    local ticker = package.loaded["common.time_ticker"] or require("common.time_ticker")
-    if ticker and ticker.AddTimerLoop then
-        ticker.AddTimerLoop(0, function()
-            pcall(ApplyAntiBanProtection)
-        end, -1, 3.0)
+-- ========== HOOK GROUPS ==========
+local HookGroups = {
+    { name = "TSS",              fn = HookTSS,              done = false },
+    { name = "TssManager",       fn = HookTssManager,       done = false },
+    { name = "HadesZeus",        fn = HookHadesZeus,        done = false },
+    { name = "Anti30Min",        fn = HookAnti30Min,        done = false },
+    { name = "Gokuba",           fn = HookGokuba,           done = false },
+    { name = "GlueHia",          fn = HookGlueHia,          done = false },
+    { name = "HawkEye",          fn = HookHawkEye,          done = false },
+    { name = "BattleReport",     fn = HookBattleReport,     done = false },
+    { name = "NetworkException", fn = HookNetworkException, done = false },
+    { name = "Emulator",         fn = HookEmulator,         done = false },
+}
+
+local _retryCount = 0
+local function RetryHooks()
+    _retryCount = _retryCount + 1
+    local pending = 0
+    for _, g in ipairs(HookGroups) do
+        if not g.done then
+            local ok = false
+            pcall(function() ok = g.fn() end)
+            if ok then
+                g.done = true
+            else
+                pending = pending + 1
+            end
+        end
     end
-end)
+    if pending > 0 then
+        Schedule(CFG.RetryInterval, RetryHooks)
+        if _retryCount % 30 == 0 then
+            Log("⏳ "..pending.." hooks pending (retry #".._retryCount..")")
+        end
+    else
+        Log("🎯 SAARE 10 hooks lag gaye! (retry #".._retryCount..")")
+    end
+end
+
+RetryHooks()
+
+-- ========== BAN TRACKER ==========
+local function StartBanTracker()
+    local BL = { sends = {}, events = {}, active = true }
+    local function Watch()
+        if not BL.active then return end
+        local banned, reason = false, "Unknown"
+        pcall(function()
+            local NM = package.loaded["client.network.NetworkManager"]
+            if NM and NM.GetConnectionState then
+                local st = tostring(NM.GetConnectionState() or ""):lower()
+                if st:find("disconnect") or st:find("timeout") or st:find("closed") then
+                    banned = true; reason = "State="..st
+                end
+            end
+        end)
+        if banned then
+            Log("❌ BAN DETECTED! Reason: "..reason)
+            Log("--- Last 30 Hook Calls ---")
+            local s = math.max(1,#_HookCalls-30)
+            for i=s,#_HookCalls do
+                local h = _HookCalls[i]
+                Log(string.format("  [%s] %s.%s()", h.t, h.g, h.fn))
+            end
+            FlushLog()
+            BL.active = false
+        else
+            Schedule(0.5, Watch)
+        end
+    end
+    Watch()
+    Log("🔍 Ban Tracker Active")
+end
+StartBanTracker()
+
+local function RunFallback()
+    local now = os.clock()
+    for i = #_tasks, 1, -1 do
+        local t = _tasks[i]
+        if t.due <= now then
+            table.remove(_tasks, i)
+            pcall(t.fn)
+        end
+    end
+    Schedule(0.1, RunFallback)
+end
+RunFallback()
+
+Log("🛡️ v9.0 Loaded — TSS/Hades ON (7-day fix) + Anti30Min (30-min fix)")
+Log("Dono ban types fix honge — INSHALLAH")
 
 pcall(function() StartMod() end)
 
