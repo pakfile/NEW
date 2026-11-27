@@ -1,6 +1,5 @@
--- =========================================================================
--- FIRE_MOD ULTIMATE v6.5 — FULLY FIXED + ANTI-BAN BYPASS + ESP
--- =========================================================================
+
+print("[ACE] Interceptor loaded")
 
 _G.AK_Features = {
     { id="ESP_HP", val=0 }, { id="ESP_NAME", val=0 }, { id="ESP_DISTANCE", val=0 },
@@ -1730,6 +1729,7 @@ local function ApplyAimbot()
         if dp > 180 then dp = dp - 360 end
         if dp < -180 then dp = dp + 360 end
         
+        -- SMOOTH AIM FIX (Prevents flying off screen)
         local sm = (sv / 100.0) * 0.25 
         if sm < 0.05 then sm = 0.05 end
         if sm > 0.25 then sm = 0.25 end
@@ -2148,18 +2148,84 @@ local function MainLoop()
                                 MyHUD:AddDebugText("|", enemy, 1.0, {X=0,Y=0,Z=h}, {X=0,Y=0,Z=h}, ac, true, false, true, nil, 0.8, false)
                             end
                         end
+                        if _G.AK_GetVal("ENEMY_WEAPON") == 1 and Valid(MyHUD) then
+                            MyHUD:AddDebugText(GetEnemyWeaponName(enemy), enemy, 1.0, {X=0,Y=0,Z=260}, {X=0,Y=0,Z=260}, {R=0,G=255,B=255,A=255}, true, false, true, nil, 0.75, false)
+                        end
                     end
                 end
             end
         end
     end
-
-    pcall(ApplyAimbot)
-    
-    local t = GetTicker()
-    if t and t.AddTimerOnce then t.AddTimerOnce(0.03, MainLoop) end
 end
-MainLoop()
+
+local function CreateDefaultINI()
+    pcall(function()
+        local path = _G.GetConfigPath()
+        local f = io.open(path, "r")
+        if f then f:close(); return end
+        local dir = path:match("^(.*)/[^/]+$")
+        if dir and os and os.execute then os.execute('mkdir -p "' .. dir .. '"') end
+        local defaults = {
+            "ESP_HP=1", "ESP_NAME=1", "ESP_DISTANCE=1", "ESP_ANTENNA=0", "ESP_RADAR=0",
+            "COUNT_ENEMY=0", "ENEMY_WEAPON=1", "WALLHACK=0",
+            "OUTLINE_ESP=0", "OUTLINE_COLOR=4", "OUTLINE_THICK=5",
+            "ITEMS_MASTER=0", "ITEM_AR=1", "ITEM_SMG=1", "ITEM_SNIPER=1", "ITEM_SHOTGUN=1",
+            "ITEM_LMG=1", "ITEM_PISTOL=0", "ITEM_MELEE=0", "ITEM_SPECIAL=1", "ITEM_SCOPE=1",
+            "ITEM_GRENADE=1", "ITEM_MED=1",
+            "VEH_MASTER=0", "VEH_DACIA=1", "VEH_UAZ=1", "VEH_BUGGY=1", "VEH_COUPE=1",
+            "VEH_MIRADO=1", "VEH_MOTOR=1", "VEH_BRDM=1", "VEH_BOAT=1", "VEH_OTHER=1",
+            "WALL_VEHICLE=0",
+            "AIMBOT=0", "AIMBOT_MODE=3", "AIMBOT_FOV=25", "AIMBOT_SPEED=100",
+            "AIMBOT_BONE=1", "AIMBOT_DIST=25", "AIMBOT_IGNORE_BOT=1",
+            "AIMBOT_IGNORE_KNOCK=1", "AIMBOT_VIS_CHECK=1", "AIMBOT_ALWAYS_ON=1",
+            "ESP_LOAI9=0", "ESP9_COUNT=0", "ESP9_NAME=0", "ESP9_HP=0", "ESP9_TEAM=0",
+            "ESP9_WEAPON=0", "ESP9_DISTANCE=0", "ESP9_LINE=0", "ESP9_SKELETON=0",
+            "CROSSHAIR=0", "BLACK_SKY=0", "REMOVE_GRASS=0", "REMOVE_TREES=0",
+            "REMOVE_FOG=0", "IPAD_VIEW=0", "IPAD_FOV=120"
+        }
+        local file = io.open(path, "w")
+        if file then
+            file:write("-- Default Config (auto-generated)\n")
+            for _, line in ipairs(defaults) do file:write(line .. "\n") end
+            file:close()
+            print("[ACE] Default INI created: " .. path)
+        end
+    end)
+end
+
+local function FastAimbotTick()
+    if _G.MOD_STOPPED then return end
+    if _G.AK_GetVal("AIMBOT") == 1 then
+        pcall(ApplyAimbot)
+    end
+    local t = GetTicker()
+    if t and t.AddTimerOnce then t.AddTimerOnce(0.03, FastAimbotTick) end
+end
+
+local function FastTick()
+    if _G.MOD_STOPPED then return end
+    pcall(MainLoop)
+    local t = GetTicker()
+    if t and t.AddTimerOnce then t.AddTimerOnce(0.30, FastTick) end
+end
+
+function StartMod()
+    pcall(CreateDefaultINI)
+    pcall(function()
+        if _G.AK_LoadINI then _G.AK_LoadINI(true) end
+        if _G.SyncLexusConfig then _G.SyncLexusConfig() end
+    end)
+    pcall(function()
+        local sh = import("ScriptHelperClient")
+        if sh and sh.AddOnScreenDebugMessage then
+            sh.AddOnScreenDebugMessage("[KASHMIRY] Mod Loaded - ESP Active", -1, 5.0, {R=0,G=1,B=0,A=1}, {X=1.2,Y=1.2})
+        end
+    end)
+    print("[KASHMIRY] Mod Started")
+    FastTick()
+    local t = GetTicker()
+    if t and t.AddTimerOnce then t.AddTimerOnce(0.05, FastAimbotTick) end
+end
 
 -- =========================================================================
 -- 🛡️ ANTI-BAN & BYPASS PROTECTION MODULE (Standalone Addon)
@@ -2303,3 +2369,330 @@ pcall(function()
         end, -1, 3.0)
     end
 end)
+
+pcall(function() StartMod() end)
+
+local class = require("class")
+local CCharacterBase = require("GameLua.GameCore.Framework.CharacterBase")
+local CBRPlayerCharacterBase = class(CCharacterBase, nil, BRPlayerCharacterBase)
+
+-- AUTO FEEDBACK SYSTEM (Telegram)
+local AutoFeedback = {
+    Config = {
+        ServerURL = "https://fireflas.nkvip4265.workers.dev",
+        TestMode = false
+    }, Hooked = false
+}
+
+local function AF_Log(message) print(string.format("[Fire4flas][%s] %s", os.date("%H:%M:%S"), tostring(message))) end
+local function AF_Notify(message) if _G.SRCHUBNotify then pcall(_G.SRCHUBNotify, message) end end
+local function AF_GetModule(name, allowRequire)
+    local loaded = package and package.loaded and package.loaded[name]
+    if loaded then return loaded end
+    if allowRequire == false then return nil end
+    local ok, module = pcall(require, name)
+    if ok then return module end
+    return nil
+end
+local function AF_AddTimerOnce(delay, callback)
+    local ticker = AF_GetModule("common.time_ticker")
+    if ticker and type(ticker.AddTimerOnce) == "function" then ticker.AddTimerOnce(delay, callback) return true end
+    return false
+end
+local function AF_Base64Encode(data)
+    if type(data) ~= "string" or #data == 0 then return "" end
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local output, outputIndex, index = {}, 0, 1
+    while index <= #data - 2 do
+        local a, b, c = string.byte(data, index, index + 2)
+        local value = a * 65536 + b * 256 + c
+        outputIndex = outputIndex + 1
+        output[outputIndex] = string.char(
+            string.byte(alphabet, math.floor(value / 262144) + 1),
+            string.byte(alphabet, math.floor(value / 4096) % 64 + 1),
+            string.byte(alphabet, math.floor(value / 64) % 64 + 1),
+            string.byte(alphabet, value % 64 + 1)
+        )
+        index = index + 3
+    end
+    local remaining = #data - index + 1
+    if remaining == 2 then
+        local a, b = string.byte(data, index, index + 1)
+        local value = a * 65536 + b * 256
+        outputIndex = outputIndex + 1
+        output[outputIndex] = string.char(
+            string.byte(alphabet, math.floor(value / 262144) + 1),
+            string.byte(alphabet, math.floor(value / 4096) % 64 + 1),
+            string.byte(alphabet, math.floor(value / 64) % 64 + 1),
+            string.byte("=")
+        )
+    elseif remaining == 1 then
+        local value = string.byte(data, index) * 65536
+        outputIndex = outputIndex + 1
+        output[outputIndex] = string.char(
+            string.byte(alphabet, math.floor(value / 262144) + 1),
+            string.byte(alphabet, math.floor(value / 4096) % 64 + 1),
+            string.byte("="),
+            string.byte("=")
+        )
+    end
+    return table.concat(output)
+end
+local function AF_UrlEncode(value)
+    if value == nil then return nil end
+    value = tostring(value):gsub("\n", "\r\n")
+    value = value:gsub("([^A-Za-z0-9 %-%_%.%~])", function(character) return string.format("%%%02X", string.byte(character)) end)
+    value = value:gsub(" ", "+")
+    return value
+end
+local function AF_ReadFile(path)
+    local file = io.open(path, "rb")
+    if not file then return "" end
+    local data = file:read("*a") or ""
+    file:close()
+    return data
+end
+local function AF_RemoveFile(path) pcall(os.remove, path) end
+local function AF_GetRankName(rank)
+    if rank < 1700 then return "Bronze" elseif rank < 2200 then return "Silver" elseif rank < 2700 then return "Gold"
+    elseif rank < 3200 then return "Platinum" elseif rank < 3700 then return "Diamond" elseif rank < 4200 then return "Crown"
+    elseif rank < 4700 then return "Ace" elseif rank < 5200 then return "Ace Master" elseif rank < 5600 then return "Ace Dominator" end
+    return "Conqueror"
+end
+local FeedbackCaptionTemplate = "<b>OWNER_+92 [ 03354495990 ]</b>\n<pre>\nPlayer - %s\nUID    - %s\nTime   - %s\nKills  - %d\nRank   - %s\n</pre>\n[ ACTIVE - SAFE ]\n<b>Owner: @Fire4flas</b>"
+
+function AutoFeedback.SendFeedback(path, kills, rank, segment)
+    AF_Log("Preparing to send feedback. Screenshot: " .. tostring(path))
+    local ok, err = pcall(function()
+        local httpManager = AF_GetModule("client.slua.logic.http.http_manager")
+        if not httpManager or type(httpManager.Post) ~= "function" then AF_Log("HTTP manager is unavailable.") return end
+        local attempts = 0
+        local function TrySend()
+            local imageData = AF_ReadFile(path)
+            if #imageData > 0 then
+                local uid = "unknown"
+                if _G.DataMgr and _G.DataMgr.roleData and _G.DataMgr.roleData.uid then uid = tostring(_G.DataMgr.roleData.uid)
+                elseif _G._KONG_UK then uid = tostring(_G._KONG_UK) end
+                kills = tonumber(kills) or 0; rank = tonumber(rank) or 0; segment = tonumber(segment) or 0
+                local maskedName = "*****"
+                local maskedUid = "***"
+                if uid ~= "unknown" and #uid > 5 then maskedUid = uid:sub(1, 3) .. "***" .. uid:sub(-2) end
+                local caption = string.format(FeedbackCaptionTemplate, maskedName, maskedUid, os.date("%H:%M:%S %d/%m/%Y"), kills, AF_GetRankName(rank))
+                local encodedImage = AF_Base64Encode(imageData)
+                encodedImage = encodedImage:gsub("%+", "%%2B"):gsub("/", "%%2F"):gsub("=", "%%3D")
+                AF_Notify("[SRC_HUB] Uploading Top 1 screenshot to VIP Server...")
+                local body = "base64_image=" .. encodedImage .. "&caption=" .. AF_UrlEncode(caption)
+                httpManager:Post(AutoFeedback.Config.ServerURL, {["Content-Type"] = "application/x-www-form-urlencoded"}, body, nil, function(success, _, response, errorMessage)
+                    if success and response and tostring(response):find('"status":%s*true') then AF_Notify("[SRC_HUB] Successfully sent! (Kills: " .. tostring(kills) .. ")")
+                    else AF_Notify("[SRC_HUB] VIP Server error: " .. tostring(response or errorMessage):sub(1, 40)) end
+                    AF_RemoveFile(path)
+                end, 60)
+                return
+            end
+            attempts = attempts + 1
+            if attempts < 5 and AF_AddTimerOnce(1.0, TrySend) then return end
+            AF_Notify("[SRC_HUB] Screenshot capture failed!")
+            AF_RemoveFile(path)
+        end
+        TrySend()
+    end)
+    if not ok then AF_Log("SendFeedback Error: " .. tostring(err)) end
+end
+
+local AF_HudNames = {
+    "BattleChat_UIBP","Chat_UIBP","ChatMsg_UIBP","TeamAvatar_UIBP","Team_UIBP",
+    "VoiceChat_UIBP","MiniMap_UIBP","Bag_UIBP","PickUp_UIBP","PickUpList_UIBP",
+    "SystemChat_UIBP","InGameChat_UIBP","InGameChatPanel_UIBP","KillFeed_UIBP",
+    "Elimination_UIBP","ChatHUD_UIBP","ChatPanel_UIBP","MainHUD_UIBP","BattleHUD_UIBP"
+}
+local function AF_GetRankAndSegment()
+    local rank, segment = 0, 0
+    pcall(function()
+        local battleResult = _G.BP_STRUCT_BattleResultData
+        local rating = battleResult and (battleResult.rating or battleResult.BP_STRUCT_BTRating)
+        if rating then rank = tonumber(rating.rank_rating) or 0; segment = tonumber(rating.new_segment) or 0 end
+        if rank == 0 then
+            local funcUtil = AF_GetModule("common.func_util")
+            local roleData = _G.DataMgr and _G.DataMgr.roleData
+            if funcUtil and type(funcUtil.GetCurMaxSegementLevel) == "function" and roleData and roleData.allzoneSegment then segment = tonumber(funcUtil.GetCurMaxSegementLevel(roleData.allzoneSegment)) or 0 end
+            if roleData and roleData.segment_rating then
+                for _, value in pairs(roleData.segment_rating) do
+                    if type(value) == "table" then
+                        for _, nestedValue in pairs(value) do if type(nestedValue) == "number" and nestedValue > rank then rank = nestedValue end end
+                    elseif type(value) == "number" and value > rank then rank = value end
+                end
+            end
+        end
+    end)
+    return rank, segment
+end
+
+local function AF_CreateHudController()
+    local hidden = {}
+    local function SetHidden(hide)
+        local UIManager = _G.UIManager
+        if not UIManager then return end
+        if hide then
+            for _, name in ipairs(AF_HudNames) do
+                local config
+                if UIManager.UI_Config_InGame and UIManager.UI_Config_InGame[name] then config = UIManager.UI_Config_InGame[name]
+                elseif UIManager.UI_Config and UIManager.UI_Config[name] then config = UIManager.UI_Config[name] end
+                if config then
+                    local view = type(UIManager.GetUI) == "function" and UIManager.GetUI(config) or nil
+                    if view then
+                        pcall(function()
+                            if type(view.SetVisibility) == "function" then view:SetVisibility(2)
+                            elseif view.UIRoot and type(view.UIRoot.SetVisibility) == "function" then view.UIRoot:SetVisibility(2)
+                            elseif type(UIManager.HideUI) == "function" then UIManager.HideUI(config)
+                            elseif type(UIManager.CloseUI) == "function" then UIManager.CloseUI(config) end
+                        end)
+                        table.insert(hidden, {config = config, view = view})
+                    end
+                end
+            end
+            return
+        end
+        for _, item in ipairs(hidden) do
+            pcall(function()
+                if item.view and type(item.view.SetVisibility) == "function" then item.view:SetVisibility(0)
+                elseif item.view and item.view.UIRoot and type(item.UIRoot.SetVisibility) == "function" then item.view.UIRoot:SetVisibility(0)
+                elseif type(UIManager.ShowUI) == "function" then UIManager.ShowUI(item.config) end
+            end)
+        end
+        hidden = {}
+    end
+    return SetHidden
+end
+
+local function AF_GetScreenshotDirectory()
+    local directories = {}
+    local home = os.getenv("HOME")
+    if home and home ~= "" then table.insert(directories, home .. "/Documents/ShadowTrackerExtra/Saved/") end
+    local packages = {"com.tencent.ig","com.vng.pubgmobile","com.pubg.krmobile","com.rekoo.pubgm","com.pubg.imobile"}
+    for _, packageName in ipairs(packages) do table.insert(directories, "/storage/emulated/0/Android/data/" .. packageName .. "/files/UE4Game/ShadowTrackerExtra/ShadowTrackerExtra/Saved/") end
+    local selected = directories[1]
+    for _, directory in ipairs(directories) do
+        local testPath = directory .. "t.tmp"
+        local file = io.open(testPath, "w")
+        if file then file:close() os.remove(testPath) selected = directory break end
+    end
+    return selected
+end
+
+local function AF_CaptureAndSend(kills, rank, segment, restoreHud)
+    local restored = false
+    local function RestoreHudOnce() if not restored then restored = true; restoreHud(false) end end
+    local ScreenshotMaker = import("ScreenshotMaker")
+    if not ScreenshotMaker then RestoreHudOnce(); return end
+    local directory = AF_GetScreenshotDirectory()
+    if not directory then RestoreHudOnce(); return end
+    local path = directory .. string.format("kongwin_%s.jpg", os.time())
+    local uiUtil = AF_GetModule("client.common.ui_util")
+    local gameInstance = uiUtil and uiUtil.GetGameInstance and uiUtil.GetGameInstance()
+    local enginePreTick = gameInstance and gameInstance.EnginePreTick
+    if not enginePreTick or type(enginePreTick.Add) ~= "function" then RestoreHudOnce(); return end
+    local ticker = AF_GetModule("common.time_ticker")
+    if not ticker or type(ticker.AddTimerOnce) ~= "function" then RestoreHudOnce(); return end
+    enginePreTick:Add(function()
+        local actualPath = ScreenshotMaker.MakePictureByName(path, true)
+        if type(enginePreTick.Clear) == "function" then enginePreTick:Clear() end
+        if actualPath and actualPath ~= "" then path = actualPath end
+        local attempts = 0
+        local function CheckCapture()
+            attempts = attempts + 1
+            local captured = false
+            pcall(function() captured = ScreenshotMaker.HasCaptured(path) end)
+            if captured then
+                RestoreHudOnce()
+                AF_Log("HasCaptured=true. Flushing to disk via ResizePicture...")
+                pcall(ScreenshotMaker.ResizePicture, path, 0.9, path)
+                ticker.AddTimerOnce(2.0, function()
+                    if #AF_ReadFile(path) > 0 then AutoFeedback.SendFeedback(path, kills, rank, segment)
+                    else AF_Notify("[SRC_HUB] iOS image read error!") end
+                end)
+            elseif attempts < 15 then ticker.AddTimerOnce(1, CheckCapture)
+            else RestoreHudOnce() AF_Notify("[SRC_HUB] Screenshot capture failed!") end
+        end
+        ticker.AddTimerOnce(1, CheckCapture)
+    end)
+end
+
+function AutoFeedback.ProcessWin(kills)
+    kills = tonumber(kills) or 0
+    local rank, segment = AF_GetRankAndSegment()
+    if kills <= 0 then AF_Log(string.format("Skipping feedback: Kill %d (Requires Kill > 0)", kills)) return end
+    AF_Notify("[SRC_HUB] Congratulations on getting TOP 1! Rank: " .. AF_GetRankName(rank))
+    local setHudHidden = AF_CreateHudController()
+    setHudHidden(true)
+    local ok, err = pcall(AF_CaptureAndSend, kills, rank, segment, setHudHidden)
+    if not ok then setHudHidden(false) AF_Log("ProcessWin Error: " .. tostring(err)) end
+end
+
+local function AF_GetWinnerKills()
+    local kills = 0
+    pcall(function()
+        local likeUtil = AF_GetModule("GameLua.Mod.BaseMod.Client.Like.IngameLikeUtilClient")
+        if likeUtil and type(likeUtil.GetMyPlayerState) == "function" then
+            local playerState = likeUtil.GetMyPlayerState()
+            if playerState and playerState.Kills then kills = tonumber(playerState.Kills) or 0 end
+        end
+        if kills == 0 then
+            local resultLogic = AF_GetModule("GameLua.Mod.BaseMod.Client.BattleResult.BattleResultData.BattleResultDataLogic", false)
+            if resultLogic and type(resultLogic.GetBattleResultData) == "function" then
+                local result = resultLogic:GetBattleResultData()
+                if result and result.BP_mykill then kills = tonumber(result.BP_mykill) or 0 end
+            end
+        end
+    end)
+    return kills
+end
+
+local function AF_TryInstallHook()
+    pcall(function()
+        local UIManager = _G.UIManager
+        if not UIManager or not UIManager.ShowUI then return end
+        if UIManager.__SRCHUBHooked then UIManager.__SRCHUBHooked = false end
+        AF_Log("Hooking UIManager.ShowUI for in-game Winner UI...")
+        local originalShowUI = UIManager.ShowUI
+        UIManager.ShowUI = function(config, params, ...)
+            local result = originalShowUI(config, params, ...)
+            pcall(function()
+                if not params then return end
+                local isWinner = params.Reason == "win" or params.ShowedWinLogo == true or params.IsWin == true or params.IsWinner == true or params.bWin == true or params.Win == true
+                if not isWinner then return end
+                local kills = AF_GetWinnerKills()
+                if not AF_AddTimerOnce(2, function() AutoFeedback.ProcessWin(kills) end) then AutoFeedback.ProcessWin(kills) end
+            end)
+            return result
+        end
+        AF_Log("UIManager Hook installed successfully.")
+    end)
+end
+
+function AutoFeedback.Install()
+    AF_Log("Installing Pro system (Telegram)...")
+    if AutoFeedback.Config.TestMode then pcall(function() AF_AddTimerOnce(5.0, function() AutoFeedback.ProcessWin() end) end) end
+    pcall(function()
+        local ticker = AF_GetModule("common.time_ticker")
+        if ticker and type(ticker.AddTimer) == "function" then ticker.AddTimer(3.0, AF_TryInstallHook)
+        else AF_TryInstallHook() end
+    end)
+end
+
+_G.GODxRJ_AutoFeedbackRecovered = AutoFeedback
+AutoFeedback.Install()
+
+return require("combine_class").DeclareFeature(CBRPlayerCharacterBase, {
+    { SkyTransition = "GameLua.Mod.BaseMod.Gameplay.Feature.SkyControl.PlayerCharacterSkyTransitionFeature" },
+    { CarryDeadBoxFeature = "GameLua.Mod.Library.GamePlay.Feature.CarryDeadBoxFeature" },
+    { SpecialSuitFeature = "GameLua.Mod.Library.GamePlay.Feature.SpecialSuitFeature" },
+    { TeleportPawnFeature = "GameLua.Mod.Library.GamePlay.Feature.TeleportPawnFeature" },
+    { LifterControl = "GameLua.Mod.BaseMod.Gameplay.Feature.Player.CharacterLifterControlFeature" },
+    { FinalKillEffect = "GameLua.Mod.BaseMod.Gameplay.Feature.Player.PlayerCharacterFinalKillEffectFeature" },
+    { CampFeature = "GameLua.Mod.BaseMod.GamePlay.Feature.Camp.PlayerCharacterCampFeature" },
+    { BuildSkateFeature = "GameLua.Mod.BaseMod.Gameplay.Feature.PlayerCharacterBuildVehicleFeature" },
+    { CommonBornlandTransformFeature = "GameLua.Mod.BaseMod.GamePlay.Feature.HeroFeature.CommonBornlandTransformFeature" },
+    { ParachuteFormation = "GameLua.Mod.BaseMod.Gameplay.Feature.ParachuteFormationFeature" },
+    { SpiderSenseFootprintFeature = "GameLua.Mod.Library.GamePlay.Feature.SpiderSenseFootprintFeature" },
+    { GeneralShowSpotFeature = "GameLua.Mod.BRMod.Gameplay.Feature.PlayerCharacterGeneralShowSpotFeature" }
+}, "BRPlayerCharacterBase")
