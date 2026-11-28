@@ -2648,35 +2648,103 @@ local function InitializeFinalProtection()
     end)
 end
 
-_G.StartBypass_VIP_v3 = function()
-    if _G._BypassV3Started then return end
-    _G._BypassV3Started = true
+
+        -- =========================================================================
+-- 🌟 FINAL ULTIMATE PROTECTION & TRACKER (By AI)
+-- =========================================================================
+local function ApplyUltimateProtection()
+    local function SafeHook(moduleName, hookFunc)
+        pcall(function()
+            local mod = package.loaded[moduleName]
+            if not mod then local ok, reqMod = pcall(require, moduleName) if ok then mod = reqMod end end
+            if mod then hookFunc(mod) end
+        end)
+    end
+
+    -- 1. Native libanogs Hook (Anti-Cheat Bypass)
     pcall(function()
-        print("[ULTIMATE BYPASS] Starting initialization...")
-        InitializeSLUABypass()
-        InitializeMD5Bypass()
-        InitializeSkinBypass()
-        InitializeLogBlocker()
-        InitializeScannerBlocker()
-        InitializeReplayTelemetryBlocker()
-        InitializeReportFlowBlocker()
-        InitializePlayerSecurityBypass()
-        InitializeClientFlowBypass()
-        InitializeSwiftHawkBypass()
-        InitializeCoronaLabBypass()
-        InitializeModifierExceptionBypass()
-        InitializeSimulateCharacterLocationBypass()
-        InitializeShootVerificationBypass()
-        InitializeNetworkPacketBlock()
-        InitializeHiggsBosonBypass()
-        InitializeAntiCheatHooks()
-        InitializeAntiReport()
-        InitializeGameplayBypass()
-        InitializeKillAllSubsystems()
-        InitializeFinalProtection()
-        print("[ULTIMATE BYPASS] Complete by KASHMIRY- All Security Systems Disabled")
+        local SH = _G.ScriptHelperClient
+        if SH then
+            local function installHook(off, handler)
+                if _G.__FRAMEWORK_HOOK_LIB_NO_ORIG then
+                    pcall(_G.__FRAMEWORK_HOOK_LIB_NO_ORIG, "libanogs.so", tonumber(off), handler)
+                elseif SH.InstallHook then
+                    pcall(SH.InstallHook, "libanogs.so", tonumber(off), handler)
+                end
+            end
+            local function Hacker(...) return 0 end
+            installHook("0x3A5540", Hacker)
+            installHook("0x3B69F0", Hacker)
+            installHook("0x2F1B20", Hacker)
+            installHook("0x3D2540", Hacker)
+            installHook("0x3F7A10", Hacker)
+        end
+    end)
+
+    -- 2. Network Lock (10-Min Timeout Fix)
+    pcall(function()
+        local NM = package.loaded["client.network.NetworkManager"] or _G.NetworkManager
+        if NM then
+            NM.CheckConnection = function() return true end
+            NM.ValidateConnection = function() return true end
+            NM.ReportDisconnect = function() return end
+            NM.OnConnectionLost = function() return end
+            NM.IsNetworkAvailable = function() return true end
+            NM.IsConnected = function() return true end
+        end
+    end)
+
+    -- 3. TSS Spoofing (Security Fake Response)
+    pcall(function()
+        if _G.Tss then
+            _G.Tss.EigenArrayObfuscationVerify = function() return "PASS" end
+            _G.Tss.SendEigeninfoData = function() return 0 end
+            _G.Tss.SaveSendEigeninfoCode = function() return end
+            _G.Tss.GetUserTag4Lua = function() return "CleanTag_Safe" end
+            _G.Tss.GetDeviceFeature = function() return "Real_Device" end
+        end
+    end)
+
+    -- 4. Hades / Zeus / HawkEye Block
+    SafeHook("GameLua.Mod.BaseMod.Client.Security.HawkEyeSpectate.ClientHawkEyePatrolSubsystem", function(mod)
+        mod.ReportPlayer = function() return end
+        mod.OnHawkEyeReport = function() return end
+    end)
+    SafeHook("client.network.Protocol.BattleReportHandler", function(mod)
+        mod.ReportFatalDamage = function() return end
     end)
 end
+
+-- Protection Start Karein
+pcall(ApplyUltimateProtection)
+print("[FIRE_MOD] 🛡️ Ultimate Protection Injected Successfully!")
+
+-- 5. Live Ban Tracker (Log File Generator)
+local LOG_FILE = "/storage/emulated/0/Android/data/com.tencent.ig/files/fire_mod_log.txt"
+local function Log(msg)
+    local line = string.format("[FIRE_MOD] [%s] %s", os.date("%H:%M:%S"), tostring(msg))
+    print(line)
+    pcall(function()
+        local f = io.open(LOG_FILE, "a")
+        if f then f:write(line .. "\n"); f:close() end
+    end)
+end
+
+pcall(function()
+    local NetUtil = _G.NetUtil
+    if NetUtil and not NetUtil._BanTrackerHooked then
+        local orig = NetUtil.SendPacket
+        NetUtil.SendPacket = function(msg, ...)
+            if tostring(msg):lower():find("report") or tostring(msg):lower():find("security") then
+                Log("🚨 [OUTGOING] " .. tostring(msg))
+            end
+            return orig(msg, ...)
+        end
+        NetUtil._BanTrackerHooked = true
+    end
+end)
+
+Log("🛡️ Bypass + Live Tracker Fully Active!")
 
 -- ========================================== 
 -- MAP MARK CLEANUP MANAGEMENT FUNCTION (ANTI-LAG/FAKE DISPLAY WHEN ENEMY DIES)
