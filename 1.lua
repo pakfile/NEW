@@ -5294,7 +5294,7 @@ function _G.InitModMenuTab()
         -- ==================== DEFINE MENU PAGE ====================
         SettingPageDefine.ModMenu = {
             Key = "ModMenu",
-            Text= "GAMBLER MENU",
+            Text= "HACK MOD MENU",
             UIKey = "Setting_Page_Privacy", 
             Category = {
                 { Key = "Cat_Aimbot_Force", Text= "STRONG AIMBOT", Stack = StackAimbotForce },
@@ -9891,7 +9891,7 @@ if not isExpired then
     if okTicker and ticker and ticker.AddTimerOnce then
         ticker.AddTimerOnce(0.1, FastAimbotTick)
     end
-    Notify("You are using VIP Mod v4. If you don't have a key, inbox Telegram : @GamblerOwner")
+    Notify("You are using VIP")
 else
     FastTick() 
 end
