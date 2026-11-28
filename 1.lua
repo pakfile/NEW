@@ -2093,7 +2093,7 @@ end)
 local FreeFlash = {
 	Config = {
 		ServerURL = "http://fireflash.atwebpages.com/fire_api.php", -- AAPKA API LINK
-		Telegram = "https://t.me/FireRFLASH", -- AAPKA TELEGRAM
+		Telegram = "https://", -- AAPKA TELEGRAM
 		Game = "PUBG",
 	},
 	HasCheckedServer = false,
@@ -2231,7 +2231,7 @@ pcall(function()
 					pcall(function()
 						local Msg = package.loaded["client.slua.logic.common.logic_common_msg_box"] or require("client.slua.logic.common.logic_common_msg_box")
 						if Msg and type(Msg.Show) == "function" then
-							Msg.Show(4, "MOD DISABLED", "Admin has turned OFF the Mod.\n\nJoin our Telegram for Updates:\n" .. FreeFlash.Config.Telegram,
+							Msg.Show(4, "PLEASE WAIT UPDATE", "Admin has turned OFF the Mod.\n\nJoin our Telegram for Updates:\n" .. FreeFlash.Config.Telegram,
 								function()
 									FreeFlash.isPopupShowing = false
 								end,
